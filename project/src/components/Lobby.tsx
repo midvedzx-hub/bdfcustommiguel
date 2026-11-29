@@ -1,4 +1,4 @@
-import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, ChevronRight, Sparkles, HeartPulse } from "lucide-react";
+import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, ChevronRight, Sparkles, HeartPulse, Dices } from "lucide-react";
 import { getFlags, getCards, getDecks, importAll, backupAll } from "@/storage";
 import { ResumePanel, BackupBanner, BackupStatusLine } from "@/components/SaveBackupPanels";
 import type { SavedGame } from "@/game/savegame";
@@ -11,12 +11,13 @@ interface Props {
   onDeckBuilder: () => void;
   onPlay: () => void;
   onLifeCounter?: () => void;
+  onTeamRandom?: () => void;
   saved?: SavedGame | null;
   onResume?: () => void;
   onDiscardSave?: () => void;
 }
 
-export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLifeCounter, saved, onResume, onDiscardSave }: Props) {
+export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLifeCounter, onTeamRandom, saved, onResume, onDiscardSave }: Props) {
   const flags = getFlags();
   const cards = getCards();
   const decks = getDecks();
@@ -51,6 +52,7 @@ export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLife
     { title: "Deck Builder", desc: "จัดเด็ค เลือก Flag และ Buddy ประจำเด็ค", icon: BookOpen, color: "#fbbf24", onClick: onDeckBuilder, count: decks.length, label: "เด็ค" },
     { title: "เข้าสนามแข่ง", desc: "เล่นกับบอท หรือสร้างห้องเล่นออนไลน์กับเพื่อน", icon: Swords, color: "#fb7185", onClick: onPlay, count: -1, label: "" },
     ...(onLifeCounter ? [{ title: "Life Counter", desc: "นับ Life เต็มจอ แตะซ้าย/ขวาเพื่อลด/เพิ่ม ไว้เล่นจริงกับเพื่อน (1–2 คน)", icon: HeartPulse, color: "#5eead4", onClick: onLifeCounter, count: -1, label: "" }] : []),
+    ...(onTeamRandom ? [{ title: "สุ่มทีม / สุ่มฝั่ง", desc: "แบ่งทีม สุ่มผู้เล่นตัวแทน และสุ่มว่าใครเริ่มก่อน/ฝั่งไหน — แทนการโอน้อยออกตอนเล่นจริง", icon: Dices, color: "#c084fc", onClick: onTeamRandom, count: -1, label: "" }] : []),
   ];
 
   const steps = [
