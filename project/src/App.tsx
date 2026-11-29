@@ -7,7 +7,9 @@ import { PlaySelect } from "@/components/PlaySelect";
 import { BattleArena } from "@/components/BattleArena";
 import { AudioControl } from "@/components/AudioControl";
 import { startBgm } from "@/game/bgm";
-import type { Deck, RuleSet } from "@/types";
+import type { Card, Deck, RuleSet, GameState } from "@/types";
+import { buildTestScene } from "@/game/testScene";
+import { getFlags, getRules } from "@/storage";
 import { requestPersistentStorage } from "@/storage";
 import { loadSavedGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 import { DEFAULT_RULES } from "@/types";
@@ -20,6 +22,19 @@ function AppInner() {
   const [battleDeck, setBattleDeck] = useState<Deck | null>(null);
   const [battleRules, setBattleRules] = useState<RuleSet>(DEFAULT_RULES);
   const [resume, setResume] = useState<SavedGame | undefined>(undefined);
+  // ทดสอบการ์ด: เข้า Sandbox ทันทีจาก Card Studio (ไม่แตะเซฟเกมจริง) แล้วกลับมาแก้การ์ดต่อได้ ฉบับร่างไม่หาย
+  const [testScene, setTestScene] = useState<{ card: Card; state: GameState; deck: Deck; extraCards: Card[] } | null>(null);
+  const [cardDraft, setCardDraft] = useState<Card | null>(null);
+  const startCardTest = (card: Card, fromEditor: boolean) => {
+    const flags = getFlags();
+    if (flags.length === 0) { alert("ต้องมี Flag อย่างน้อย 1 อัน ก่อนจึงจะทดสอบการ์ดได้ (สร้างใน Flag Maker)"); return; }
+    const rules = getRules();
+    const scene = buildTestScene(card, flags, rules);
+    setBattleRules(rules);
+    setCardDraft(fromEditor ? card : null); // ทดสอบจากหน้าแก้ไข: กลับมาแล้วฉบับร่างยังอยู่
+    setTestScene({ card, state: scene.state, deck: scene.deck, extraCards: scene.extraCards });
+    setScreen("battle");
+  };
   const [saved, setSaved] = useState<SavedGame | null>(() => loadSavedGame());
   const refreshSaved = () => setSaved(loadSavedGame());
 
@@ -36,6 +51,20 @@ function AppInner() {
     setScreen("battle");
   };
   const discardSave = () => { clearSavedGame(); setSaved(null); };
+
+  if (screen === "battle" && testScene) {
+    return (
+      <BattleArena
+        mode="bot"
+        hostDeck={testScene.deck}
+        rules={battleRules}
+        initialState={testScene.state}
+        testCard={testScene.card}
+        extraCards={testScene.extraCards}
+        onExit={() => { setTestScene(null); setScreen("card"); }}
+      />
+    );
+  }
 
   if (screen === "battle" && battleDeck) {
     return (
@@ -73,7 +102,7 @@ function AppInner() {
   }
 
   if (screen === "flag") return <FlagMaker onBack={() => setScreen("lobby")} />;
-  if (screen === "card") return <CardStudio onBack={() => setScreen("lobby")} />;
+  if (screen === "card") return <CardStudio onBack={() => { setCardDraft(null); setScreen("lobby"); }} startEditing={cardDraft ?? undefined} onTestCard={startCardTest} />;
   if (screen === "deck") return <DeckBuilder onBack={() => setScreen("lobby")} />;
 
   return (

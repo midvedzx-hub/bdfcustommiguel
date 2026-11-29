@@ -23,6 +23,7 @@ import { getFlags, getCards, getDecks } from "@/storage";
 import { FlagInfoDialog } from "@/components/FlagInfo";
 import { getFlagColor, hasCounter, skillLines, keywordBadges, costText, effectText, KEYWORD_HELP, TRIGGER_HELP } from "@/game/helpers";
 import { mp } from "@/game/multiplayer";
+import { buildTestScene, testAddCopy, testAddDummy, testRefill, testEnemyAttack, idleEnemyStep } from "@/game/testScene";
 import { CardView } from "@/components/CardView";
 import { FxLayer, Banner } from "@/components/FxLayer";
 import { playSfx } from "@/game/sfx";
@@ -34,6 +35,8 @@ interface Props {
   hostDeck: Deck;
   rules?: RuleSet;
   initialState?: GameState; // ใช้ทดสอบ/แสดงตัวอย่าง
+  testCard?: Card;          // โหมดทดสอบการ์ด (Sandbox + ตุ๊กตาศัตรู): ไม่เซฟ ไม่ลบเซฟเกมจริง
+  extraCards?: Card[];      // การ์ดเพิ่ม/ฉบับร่างที่ใช้แทนคลังตาม id
   resume?: SavedGame;       // เล่นต่อเกมที่เซฟไว้ (บอท / ออนไลน์: ต่อห้องเดิม)
   onExit: () => void;
 }
@@ -353,8 +356,14 @@ export function botStep(s: GameState): GameState {
 }
 
 /* ------------------------------------------------------------------ */
-export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialState, resume, onExit }: Props) {
-  const [allCards] = useState<Card[]>(() => getCards());
+export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialState, testCard, extraCards, resume, onExit }: Props) {
+  const testMode = !!testCard;
+  const [allCards] = useState<Card[]>(() => {
+    const base = getCards();
+    if (!extraCards?.length) return base;
+    const ids = new Set(extraCards.map(c => c.id));
+    return [...base.filter(c => !ids.has(c.id)), ...extraCards];
+  });
   const [allFlags] = useState<Flag[]>(() => getFlags());
   const [allDecks] = useState<Deck[]>(() => getDecks());
 
@@ -400,7 +409,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const menuTargetRef = useRef<MenuTarget>(null);
   const autoShuffleRef = useRef(true);
   const closeMenuRef = useRef<() => void>(() => {});
-  const [sandbox, setSandbox] = useState(false);
+  const [sandbox, setSandbox] = useState(testMode); // โหมดทดสอบ: เปิด Sandbox ให้เลย
   const histRef = useRef<{ before: GameState; label: string; by: Side }[]>([]);
   const turnStartsRef = useRef<Map<number, GameState>>(new Map());
   const undoFnRef = useRef<() => void>(() => {});
@@ -777,8 +786,18 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   }, []);
 
   /* ---------------- Bot ---------------- */
+  // โหมดทดสอบการ์ด: ตาของศัตรูข้ามเฟสเองเงียบ ๆ (ตุ๊กตาไม่ทำอะไร) แล้วคืนตาให้เรา
   useEffect(() => {
-    if (mode !== "bot" || game.winner) return;
+    if (!testMode || game.winner || game.currentTurn !== "guest") return;
+    const g = game;
+    if (g.battle || g.spellWindow || g.pendingLook || g.pendingSoul || g.pendingTarget || g.moveWindow) return; // รอเราตัดสินใจก่อน
+    const t = setTimeout(() => doAction(st => idleEnemyStep(st)), 450);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [testMode, game]);
+
+  useEffect(() => {
+    if (mode !== "bot" || testMode || game.winner) return; // โหมดทดสอบ: ไม่มีบอท
     const botMull = !game.mulligan.guest;
     const botDefending = (!!game.battle && game.battle.attackerSide === "host") || (!!game.spellWindow && game.spellWindow.casterSide === "host");
     const botLook = game.pendingLook?.side === "guest" || game.pendingSoul?.side === "guest" || game.pendingTarget?.side === "guest" || game.pendingZoneCall?.side === "guest";
@@ -926,7 +945,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   }, []);
   function requestExit() {
     if (inProgress) { setExitAsk(true); return; }
-    if (game.winner) clearSavedGame();
+    if (game.winner && !testMode) clearSavedGame();
     onExit();
   }
 
@@ -2523,7 +2542,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           <Crown size={84} className="mx-auto mb-4 crown-float" style={{ color: myWin ? "#fbbf24" : "#64748b", filter: myWin ? "drop-shadow(0 0 22px #fbbf24)" : "none" }} />
           <h2 className="result-in font-display text-6xl font-extrabold mb-3" style={{ color: col, textShadow: `0 0 30px ${col}` }}>{myWin ? "ชนะ!" : "แพ้!"}</h2>
           <p className="text-slate-300 mb-2">{game.log[game.log.length - 1]}</p>
-          <button onClick={() => { clearSavedGame(); onExit(); }} className="mt-4 px-8 py-3 bg-cyan-600 hover:bg-cyan-500 rounded-xl transition font-bold hover:scale-105">กลับเมนู</button>
+          <button onClick={() => { if (!testMode) clearSavedGame(); onExit(); }} className="mt-4 px-8 py-3 bg-cyan-600 hover:bg-cyan-500 rounded-xl transition font-bold hover:scale-105">กลับเมนู</button>
         </div>
       </div>
     );
@@ -2543,7 +2562,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               <span className="text-slate-500 text-xs">VS</span>
               <button className="truncate max-w-[10rem] hover:underline" title="ดูความสามารถของ Flag" onClick={() => { const f = flagOf(foe.flagId); if (f) setFlagInfo(f); }} style={{ color: getFlagColor(flagOf(foe.flagId)) }}>{flagOf(foe.flagId)?.name ?? "ศัตรู"}</button>
             </div>
-            {mode === "bot" && (
+            {mode === "bot" && !testMode && (
               <select value={guestDeckId} onChange={e => changeBotDeck(e.target.value)} title="เปลี่ยนเด็คของบอท (เริ่มเกมใหม่)" className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs">
                 {allDecks.map(d => <option key={d.id} value={d.id}>บอทใช้: {d.name}</option>)}
               </select>
@@ -2564,6 +2583,20 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             <AudioControl variant="inline" />
           </div>
         </div>
+
+        {testMode && testCard && (
+          <div className="panel !rounded-2xl w-full px-3 py-2 flex items-center gap-2 flex-wrap border-emerald-500/50" style={{ maxWidth: "min(100%, max(var(--mw), 760px))" }}>
+            <span className="font-display font-bold text-emerald-300 text-sm flex items-center gap-1.5">🧪 โหมดทดสอบ: <span className="text-white">{testCard.name || "(ยังไม่ตั้งชื่อ)"}</span></span>
+            <span className="text-[11px] text-slate-400 hidden md:inline">ไม่เซฟเกม · ศัตรูไม่ทำอะไร (ข้ามตาให้เอง)</span>
+            <div className="flex gap-1.5 flex-wrap ml-auto">
+              <button className="btn !py-1 !px-2.5 !text-xs" title="เริ่มฉากใหม่: การ์ดในมือ ตุ๊กตา 1 ตัว เกจ 10" onClick={() => doAction(() => buildTestScene(testCard, allFlags, rules).state)}>↺ รีเซ็ต</button>
+              <button className="btn !py-1 !px-2.5 !text-xs" title="เพิ่มการ์ดนี้เข้ามืออีก 1 ใบ" onClick={() => doAction(st => testAddCopy(st, testCard.id))}>+ การ์ดนี้</button>
+              <button className="btn !py-1 !px-2.5 !text-xs" title="เพิ่มตุ๊กตาฝั่งศัตรู 1 ตัว (ใช้ทดสอบการเลือกเป้า)" onClick={() => act("เพิ่มตุ๊กตาไม่ได้", st => testAddDummy(st))}>+ ตุ๊กตา</button>
+              <button className="btn !py-1 !px-2.5 !text-xs" title="เติมเกจ 10 และ Life 10 ให้ทั้งสองฝั่ง" onClick={() => doAction(st => testRefill(st))}>เติมเกจ/Life</button>
+              <button className="btn !py-1 !px-2.5 !text-xs !border-rose-500/60 !text-rose-300" title="ให้ตุ๊กตาโจมตีเรา: ใช้ทดสอบ Counter / การป้องกัน" onClick={() => act("ให้ศัตรูโจมตีไม่ได้", st => testEnemyAttack(st))}>⚔ ศัตรูโจมตีเรา</button>
+            </div>
+          </div>
+        )}
 
         {mode === "multiplayer" && !synced && (
           <div className="text-center text-sm text-amber-300 bg-amber-900/20 border border-amber-700 rounded-lg py-2 px-3 w-full flex items-center justify-center gap-3 flex-wrap" style={{ maxWidth: "var(--mw)" }}>

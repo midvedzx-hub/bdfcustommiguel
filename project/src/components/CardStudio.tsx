@@ -1,5 +1,5 @@
 import { useState, useRef, useLayoutEffect, useEffect } from "react";
-import { Plus, Save, Trash2, Download, Upload, Edit3, Copy, Zap, Search, Layers, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, GripVertical } from "lucide-react";
+import { FlaskConical, Plus, Save, Trash2, Download, Upload, Edit3, Copy, Zap, Search, Layers, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, GripVertical } from "lucide-react";
 import { ScreenShell, EmptyState } from "@/components/ui";
 import type { Card, Flag, CardType, AutoTrigger, AutoEffectType, AutoEffect, AutoSkill } from "@/types";
 import { TRIGGER_LABELS, EFFECT_LABELS, DROP_FILTERS, callCostLabel, transformCostLabel, deckBuddies, isMonsterImpact } from "@/types";
@@ -58,11 +58,11 @@ function AutoTextarea({ value, onChange, placeholder, className = "", minRows = 
   return <textarea ref={ref} value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} rows={minRows} className={`${className} overflow-hidden resize-none`} />;
 }
 
-export function CardStudio({ onBack, startEditing }: { onBack: () => void; startEditing?: Card }) {
+export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () => void; startEditing?: Card; onTestCard?: (card: Card, fromEditor: boolean) => void }) {
   const [cards, setCards] = useState<Card[]>(getCards());
   const [transfer, setTransfer] = useState<null | { mode: "export" } | { mode: "import"; parsed: ParsedImport }>(null);
   const [flags] = useState<Flag[]>(getFlags());
-  const [editing, setEditing] = useState<Card | null>(null);
+  const [editing, setEditing] = useState<Card | null>(startEditing ?? null);
 
   // สกิลอิสระหลายข้อ: เก็บเป็น customTexts และอัปเดต customText (รวมด้วยบรรทัดใหม่) ให้เข้ากับของเก่า
   const getCustomTexts = (c: Card): string[] => {
@@ -280,7 +280,10 @@ export function CardStudio({ onBack, startEditing }: { onBack: () => void; start
             <h2 className="font-display text-3xl font-bold text-emerald-300" style={{ textShadow: "0 0 24px #34d39955" }}>ออกแบบการ์ด</h2>
             <div className="flex gap-2">
               <button onClick={() => setEditing(null)} className="btn">ยกเลิก</button>
-              <button onClick={saveEdit} className="btn btn-primary"><Save size={16} /> บันทึก</button>
+              {onTestCard && (
+              <button onClick={() => onTestCard(editing, true)} title="เข้า Sandbox ทันที: การ์ดใบนี้อยู่ในมือ + ตุ๊กตาฝั่งศัตรู (ใช้ฉบับที่กำลังแก้ ไม่ต้องบันทึกก่อน)" className="btn !border-emerald-500/60 !text-emerald-300 hover:!bg-emerald-900/40"><FlaskConical size={16} /> ทดสอบการ์ดนี้</button>
+            )}
+            <button onClick={saveEdit} className="btn btn-primary"><Save size={16} /> บันทึก</button>
             </div>
           </div>
 
@@ -676,6 +679,7 @@ export function CardStudio({ onBack, startEditing }: { onBack: () => void; start
                 <button title="เลื่อนไปทางซ้าย" onClick={() => shiftCard(c.id, -1)} className="btn !p-1.5 !rounded-lg"><ChevronLeft size={14} /></button>
                 <button title="แก้ไข" onClick={() => setEditing(c)} className="btn !p-1.5 !rounded-lg"><Edit3 size={14} /></button>
                 <button title="เลื่อนไปทางขวา" onClick={() => shiftCard(c.id, 1)} className="btn !p-1.5 !rounded-lg"><ChevronRight size={14} /></button>
+                {onTestCard && <button title="ทดสอบการ์ดนี้ใน Sandbox" onClick={() => onTestCard(c, false)} className="btn !p-1.5 !rounded-lg !text-emerald-300"><FlaskConical size={14} /></button>}
                 <button title="ทำสำเนา" onClick={() => dup(c)} className="btn !p-1.5 !rounded-lg"><Copy size={14} /></button>
                 <button title="ลบ" onClick={() => del(c.id)} className="btn btn-danger !p-1.5 !rounded-lg"><Trash2 size={14} /></button>
               </div>
