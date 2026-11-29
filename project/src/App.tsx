@@ -6,6 +6,7 @@ import { DeckBuilder } from "@/components/DeckBuilder";
 import { PlaySelect } from "@/components/PlaySelect";
 import { BattleArena } from "@/components/BattleArena";
 import { AudioControl } from "@/components/AudioControl";
+import { LifeCounter } from "@/components/LifeCounter";
 import { startBgm } from "@/game/bgm";
 import type { Card, Deck, RuleSet, GameState } from "@/types";
 import { buildTestScene } from "@/game/testScene";
@@ -14,7 +15,7 @@ import { requestPersistentStorage } from "@/storage";
 import { loadSavedGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 import { DEFAULT_RULES } from "@/types";
 
-type Screen = "lobby" | "flag" | "card" | "deck" | "play" | "battle";
+type Screen = "lobby" | "flag" | "card" | "deck" | "play" | "battle" | "life";
 
 function AppInner() {
   const [screen, setScreen] = useState<Screen>("lobby");
@@ -101,6 +102,7 @@ function AppInner() {
     );
   }
 
+  if (screen === "life") return <LifeCounter onExit={() => setScreen("lobby")} />;
   if (screen === "flag") return <FlagMaker onBack={() => setScreen("lobby")} />;
   if (screen === "card") return <CardStudio onBack={() => { setCardDraft(null); setScreen("lobby"); }} startEditing={cardDraft ?? undefined} onTestCard={startCardTest} />;
   if (screen === "deck") return <DeckBuilder onBack={() => setScreen("lobby")} />;
@@ -111,6 +113,7 @@ function AppInner() {
       onCardStudio={() => setScreen("card")}
       onDeckBuilder={() => setScreen("deck")}
       onPlay={() => setScreen("play")}
+      onLifeCounter={() => setScreen("life")}
       saved={saved}
       onResume={startResume}
       onDiscardSave={discardSave}
@@ -131,7 +134,7 @@ function App() {
 function FabForMenus() {
   const [inBattle, setInBattle] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setInBattle(!!document.querySelector(".bf-root")), 400);
+    const t = setInterval(() => setInBattle(!!document.querySelector(".bf-root, .life-root")), 400);
     return () => clearInterval(t);
   }, []);
   return inBattle ? null : <AudioControl variant="fab" />;

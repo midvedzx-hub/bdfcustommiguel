@@ -1,4 +1,4 @@
-import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, ChevronRight, Sparkles } from "lucide-react";
+import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, ChevronRight, Sparkles, HeartPulse } from "lucide-react";
 import { getFlags, getCards, getDecks, importAll, backupAll } from "@/storage";
 import { ResumePanel, BackupBanner, BackupStatusLine } from "@/components/SaveBackupPanels";
 import type { SavedGame } from "@/game/savegame";
@@ -10,12 +10,13 @@ interface Props {
   onCardStudio: () => void;
   onDeckBuilder: () => void;
   onPlay: () => void;
+  onLifeCounter?: () => void;
   saved?: SavedGame | null;
   onResume?: () => void;
   onDiscardSave?: () => void;
 }
 
-export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, saved, onResume, onDiscardSave }: Props) {
+export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLifeCounter, saved, onResume, onDiscardSave }: Props) {
   const flags = getFlags();
   const cards = getCards();
   const decks = getDecks();
@@ -49,6 +50,7 @@ export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, saved,
     { title: "Card Studio", desc: "ออกแบบ Monster / Spell / Item / Impact พร้อมสกิลและ Counter Act", icon: Layers, color: "#34d399", onClick: onCardStudio, count: cards.length, label: "การ์ด" },
     { title: "Deck Builder", desc: "จัดเด็ค เลือก Flag และ Buddy ประจำเด็ค", icon: BookOpen, color: "#fbbf24", onClick: onDeckBuilder, count: decks.length, label: "เด็ค" },
     { title: "เข้าสนามแข่ง", desc: "เล่นกับบอท หรือสร้างห้องเล่นออนไลน์กับเพื่อน", icon: Swords, color: "#fb7185", onClick: onPlay, count: -1, label: "" },
+    ...(onLifeCounter ? [{ title: "Life Counter", desc: "นับ Life เต็มจอ แตะซ้าย/ขวาเพื่อลด/เพิ่ม ไว้เล่นจริงกับเพื่อน (1–2 คน)", icon: HeartPulse, color: "#5eead4", onClick: onLifeCounter, count: -1, label: "" }] : []),
   ];
 
   const steps = [

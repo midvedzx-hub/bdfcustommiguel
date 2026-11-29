@@ -210,3 +210,8 @@ input[type="checkbox"] { accent-color: #06b6d4; }
 .switch.on { background: linear-gradient(135deg, #06b6d4, #3b82f6); }
 .switch.on::after { transform: translateX(1.1rem); }
 @media (prefers-reduced-motion: reduce) { .floaty, .glow-pulse, .hero-title, .page-in { animation: none !important; } }
+
+/* Life Counter: ตัวเลขเด้งเล็กน้อยเมื่อค่าเปลี่ยน */
+@keyframes lcPop { 0% { transform: scale(1.1); } 100% { transform: scale(1); } }
+.lc-pop { animation: lcPop .14s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .lc-pop { animation: none !important; } }
