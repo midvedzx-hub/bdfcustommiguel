@@ -1,6 +1,6 @@
 import { condBuffAmounts, deckBuddies, SOUL_GRANT_KEYWORDS } from "@/types";
 import type {
-  StatSrc, GameState, PlayerState, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect,
+  CallZone, StatSrc, GameState, PlayerState, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect,
 } from "@/types";
 import { DEFAULT_RULES, callCostAmounts, canTransform, transformCostAmounts, isMonsterImpact, matchesType, callSelfEffect, withCallCostReduced } from "@/types";
 import { uid } from "@/storage";
@@ -511,7 +511,7 @@ function runSkills(
         }
       }
       if (eff.type === "callFromZone") {
-        const zones = eff.callZones && eff.callZones.length ? eff.callZones : (["drop", "deck"] as ("drop" | "deck")[]);
+        const zones = eff.callZones && eff.callZones.length ? eff.callZones : (["drop", "deck"] as CallZone[]);
         const probe = { side, cardId: card.id, n: Math.max(1, n), zones, condMatch: eff.condMatch, condText: eff.condText, pay: !!eff.payCallCost, shuffle: !!eff.shuffleAfter, usedDeck: false, cont: null };
         if (zoneCallOptions(g, probe).length === 0) {
           log(g, `${card.name}: ไม่มีมอนสเตอร์ที่ตรงเงื่อนไขในสุสาน/เด็คให้คอล (หรือช่อง/Size ไม่พอ)`);
@@ -520,7 +520,7 @@ function runSkills(
           const restOfSkill = skill.effects.slice(ei + 1);
           const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
           g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
-          log(g, `${card.name}: ${nameOf(side)} เลือกมอนสเตอร์${eff.condText ? `ที่มี${eff.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${eff.condText}” ` : ""}จาก${zones.map(z => (z === "drop" ? "สุสาน" : "เด็ค")).join("หรือ")} เพื่อคอลลงสนามได้สูงสุด ${Math.max(1, n)} ตัว`);
+          log(g, `${card.name}: ${nameOf(side)} เลือกมอนสเตอร์${eff.condText ? `ที่มี${eff.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${eff.condText}” ` : ""}จาก${zones.map(z => ZONE_CALL_NAME[z]).join("หรือ")} เพื่อคอลลงสนามได้สูงสุด ${Math.max(1, n)} ตัว`);
           return;
         }
         continue;
@@ -1069,14 +1069,15 @@ export function resolveFreeCall(state: GameState, side: Side, position: number |
 
 // ---- callFromZone: คอลมอนสเตอร์จากสุสาน/เด็คลงสนาม (ผู้เล่นเลือกใบและช่อง) ----
 type ZoneCallPending = NonNullable<GameState["pendingZoneCall"]>;
-export type ZoneCallOption = { from: "drop" | "deck"; cardId: string; count: number; positions: number[] };
+const ZONE_CALL_NAME: Record<CallZone, string> = { drop: "สุสาน", deck: "เด็ค", hand: "มือ" };
+export type ZoneCallOption = { from: CallZone; cardId: string; count: number; positions: number[] };
 // ตัวเลือกที่คอลได้ตอนนี้: มอนสเตอร์ที่ตรงเงื่อนไข (คุณสมบัติ/ชื่อ; คั่นหลายค่าด้วย , = ตรงอย่างใดอย่างหนึ่ง) และมีช่อง/Size พอ (ถ้าต้องจ่าย Call Cost ก็ต้องจ่ายไหว)
 export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" | "zones" | "condMatch" | "condText" | "pay">): ZoneCallOption[] {
   const p = g[pz.side];
   const alts = splitAlts(pz.condText);
   const out: ZoneCallOption[] = [];
   (pz.zones ?? ["drop", "deck"]).forEach(zone => {
-    const ids = zone === "drop" ? p.dropZone : p.deck;
+    const ids = zone === "drop" ? p.dropZone : zone === "hand" ? p.hand : p.deck;
     const counts = new Map<string, number>();
     ids.forEach(id => counts.set(id, (counts.get(id) ?? 0) + 1));
     counts.forEach((count, id) => {
@@ -1092,7 +1093,7 @@ export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" |
 }
 
 // เลือกมอนสเตอร์ที่จะคอล (pick = null → ไม่คอล/จบการเลือก) — ผู้เลือกคือฝั่งที่ใช้เอฟเฟกต์
-export function resolveZoneCall(state: GameState, side: Side, pick: { from: "drop" | "deck"; cardId: string; position: number } | null): Result {
+export function resolveZoneCall(state: GameState, side: Side, pick: { from: CallZone; cardId: string; position: number } | null): Result {
   const pz = state.pendingZoneCall;
   if (!pz) return { state, ok: false, msg: "ไม่มีการคอลจากสุสาน/เด็คที่รออยู่" };
   if (pz.side !== side) return { state, ok: false, msg: `กำลังรอ${nameOf(pz.side)}เลือก` };
@@ -1112,10 +1113,10 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: "dro
     const plan = checkCall(g, side, card, pick.position);
     if (typeof plan === "string") return { state, ok: false, msg: plan };
     if (cur.pay) { const costErr = payCost(g, side, card); if (costErr) return { state, ok: false, msg: costErr }; }
-    const zone = pick.from === "drop" ? p.dropZone : p.deck;
+    const zone = pick.from === "drop" ? p.dropZone : pick.from === "hand" ? p.hand : p.deck;
     zone.splice(zone.indexOf(pick.cardId), 1);
     if (pick.from === "deck") cur.usedDeck = true;
-    log(g, `${nameOf(side)} คอล ${card.name} จาก${pick.from === "drop" ? "สุสาน" : "เด็ค"}ลงสนาม${cur.pay ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${src ? ` — ${src.name}` : ""}`);
+    log(g, `${nameOf(side)} คอล ${card.name} จาก${ZONE_CALL_NAME[pick.from]}ลงสนาม${cur.pay ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${src ? ` — ${src.name}` : ""}`);
     fx(g, { k: "cast", side, cardId: pick.cardId, label: "CALL!" });
     placeCalled(g, side, pick.cardId, card, pick.position, plan);
     cur.n -= 1;

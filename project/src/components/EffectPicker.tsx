@@ -90,7 +90,7 @@ const META: Record<string, { g: Group; q: string }> = {
   dropToDeckBottom: { g: G_ZONE, q: "สุสานกลับใต้เด็ค สับเด็ค shuffle deck bottom" },
   shuffleDeck: { g: G_ZONE, q: "สับเด็ค shuffle" },
   lookTop: { g: G_ZONE, q: "ดูการ์ดบนสุด look top ค้นเด็ค" },
-  callFromZone: { g: G_ZONE, q: "คอล call มอนสเตอร์ ลงสนาม จากสุสาน เด็ค คุณสมบัติ ตอนโจมตี ค้นเด็ค ฟรี" },
+  callFromZone: { g: G_ZONE, q: "คอล call มอนสเตอร์ ลงสนาม จากสุสาน เด็ค มือ คุณสมบัติ ตอนโจมตี ค้นเด็ค ฟรี" },
   namedToHand: { g: G_ZONE, q: "ค้นการ์ดตามชื่อ ขึ้นมือ search" },
 
   standSelf: { g: G_OTHER, q: "stand ลุก ยืน ตัวเอง" },

@@ -454,7 +454,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const mySoulPick = game.pendingSoul && game.pendingSoul.side === mySide ? game.pendingSoul : null;
   const myZoneCall = game.pendingZoneCall && game.pendingZoneCall.side === mySide ? game.pendingZoneCall : null;
   const oppZoneCall = !!game.pendingZoneCall && game.pendingZoneCall.side !== mySide;
-  const [zcSel, setZcSel] = useState<{ from: "drop" | "deck"; cardId: string } | null>(null);
+  const [zcSel, setZcSel] = useState<{ from: "drop" | "deck" | "hand"; cardId: string } | null>(null);
   useEffect(() => { setZcSel(null); }, [game.pendingZoneCall?.cardId, game.pendingZoneCall?.n]);
   const oppSoulPick = !!game.pendingSoul && game.pendingSoul.side !== mySide;
   const myTargetPick = game.pendingTarget && game.pendingTarget.side === mySide ? game.pendingTarget : null;
@@ -1689,7 +1689,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const src = cardOf(pz.cardId);
     const opts = zoneCallOptions(game, pz);
     const selOpt = zcSel ? opts.find(o => o.from === zcSel.from && o.cardId === zcSel.cardId) : undefined;
-    const zname = (z: string) => (z === "drop" ? "สุสาน" : "เด็ค");
+    const zname = (z: string) => (z === "drop" ? "สุสาน" : z === "hand" ? "มือ" : "เด็ค");
     const cond = pz.condText ? `ที่มี${pz.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${pz.condText}” ` : "";
     return (
       <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">

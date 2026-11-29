@@ -1,3 +1,4 @@
+import type { CallZone } from "@/types";
 import { Trash2 } from "lucide-react";
 import type { AutoEffect, AutoEffectType, AutoSkill, CardFilter, CounterCost, CounterTiming } from "@/types";
 import { EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
@@ -111,15 +112,15 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
         </div>
       )}
       {eff.type === "callFromZone" && (() => {
-        const zones = eff.callZones && eff.callZones.length ? eff.callZones : (["drop", "deck"] as ("drop" | "deck")[]);
-        const toggle = (z: "drop" | "deck") => {
+        const zones = eff.callZones && eff.callZones.length ? eff.callZones : (["drop", "deck"] as CallZone[]);
+        const toggle = (z: CallZone) => {
           const next = zones.includes(z) ? zones.filter(x => x !== z) : [...zones, z];
           onChange({ ...eff, callZones: next.length ? next : zones });
         };
         return (
           <div className="basis-full flex flex-wrap items-center gap-2 text-xs text-slate-300 pl-1">
             <span>คอลจาก:</span>
-            {([["drop", "สุสาน"], ["deck", "เด็ค"]] as const).map(([z, label]) => (
+            {([["drop", "สุสาน"], ["deck", "เด็ค"], ["hand", "มือ"]] as const).map(([z, label]) => (
               <button key={z} type="button" onClick={() => toggle(z)} className={`px-2 py-0.5 rounded-full border ${zones.includes(z) ? "bg-emerald-700 border-emerald-400 text-white" : "bg-slate-800 border-slate-600 text-slate-300"}`}>{zones.includes(z) ? "✔ " : ""}{label}</button>
             ))}
             <span className="basis-full" />
