@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Cpu, Users, Swords, AlertTriangle, Settings2, ChevronDown, Check, RotateCcw, Star } from "lucide-react";
 import type { Deck, RuleSet } from "@/types";
 import { DEFAULT_RULES, deckBuddies } from "@/types";
-import { getDecks, getFlags, getCards, getRules, saveRules } from "@/storage";
+import { getDecks, getFlags, getCards, getRules, saveRules, getPlayerName, savePlayerName } from "@/storage";
 import { ScreenShell, Switch } from "@/components/ui";
 import { CardView } from "@/components/CardView";
 import { ResumePanel } from "@/components/SaveBackupPanels";
@@ -24,6 +24,7 @@ export function PlaySelect({ onExit, onPlay, saved, onResume, onDiscardSave }: P
   const [mode, setMode] = useState<"bot" | "multiplayer">("bot");
   const [rules, setRules] = useState<RuleSet>(getRules);
   const [showRules, setShowRules] = useState(false);
+  const [playerName, setPlayerName] = useState(getPlayerName);
   const setRule = (patch: Partial<RuleSet>) => { const n = { ...rules, ...patch }; setRules(n); saveRules(n); };
   const num = "w-20 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-center";
 
@@ -65,6 +66,13 @@ export function PlaySelect({ onExit, onPlay, saved, onResume, onDiscardSave }: P
     <ScreenShell title="เข้าสนามแข่ง" subtitle="เลือกเด็ค เลือกโหมด แล้วลุยเลย" icon={Swords} accent="#fb7185" onBack={onExit} maxW="max-w-4xl">
       {saved && onResume && onDiscardSave && <ResumePanel saved={saved} onResume={onResume} onDiscard={onDiscardSave} />}
       {saved && <p className="text-xs text-amber-300 -mt-3 mb-5">การเริ่มเกมใหม่ด้านล่างจะเขียนทับเกมที่เซฟค้างไว้ (เซฟใหม่เกิดขึ้นเมื่อเริ่มเกมจริง)</p>}
+      {/* ชื่อผู้เล่น */}
+      <section className="mb-6 panel p-4 flex flex-wrap items-center gap-3">
+        <label htmlFor="player-name" className="font-display font-bold text-slate-300 text-sm">ชื่อผู้เล่นของคุณ</label>
+        <input id="player-name" value={playerName} maxLength={14} onChange={e => { setPlayerName(e.target.value); savePlayerName(e.target.value); }}
+          placeholder="เช่น มิเกล (ไม่ใส่ก็ได้)" className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-sm w-56 focus:border-cyan-500 outline-none" />
+        <span className="text-xs text-slate-500">แสดงใน log ของเกม แถบด้านบน และแชทตอนเล่นออนไลน์ (เพื่อนจะเห็นชื่อนี้)</span>
+      </section>
       {/* 1. เลือกเด็ค */}
       <section className="mb-7">
         <h3 className="font-display font-bold text-slate-300 mb-3 flex items-center gap-2"><span className="w-6 h-6 rounded-full bg-cyan-600 text-xs flex items-center justify-center">1</span> เลือกเด็ค</h3>

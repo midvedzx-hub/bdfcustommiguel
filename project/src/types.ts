@@ -517,6 +517,7 @@ export type FxInput = FxEvent extends infer E ? (E extends FxEvent ? Omit<E, "id
 
 export interface SyncMessage {
   type: "state" | "action" | "chat" | "hello" | "requestSync" | "image" | "needImages";
+  name?: string;                  // ชื่อผู้เล่นของผู้ส่ง (แนบไปกับ hello / state ตอนจับคู่)
   imageFor?: { id: string; image: string };
   ids?: string[];
   state?: GameState;

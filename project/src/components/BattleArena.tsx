@@ -8,7 +8,7 @@ import type { GameState, Card, Flag, Deck, SyncMessage, RuleSet, FieldCard, Auto
 import { TRIGGER_LABELS, customTextList, callCostLabel, canTransform, transformCostLabel, isMonsterImpact, matchesType, callSelfEffect, impactCastCondText } from "@/types";
 import { DEFAULT_RULES, deckBuddies } from "@/types";
 import type { SoulPick, StatExplain } from "@/game/engine";
-import { explainFc } from "@/game/engine";
+import { explainFc , setPlayerNames, nameOf } from "@/game/engine";
 import { keywordValue,
   createInitialState, setCardCache, setCardSizeCache, getCard, registerCards, setCardImage,
   callMonster, impactCall, castSpell, equipItem, setCard, moveMonster, declareAttack, endTurn, drawPhase, chargeAndDraw,
@@ -24,6 +24,8 @@ import { FlagInfoDialog } from "@/components/FlagInfo";
 import { getFlagColor, hasCounter, skillLines, keywordBadges, costText, effectText, KEYWORD_HELP, TRIGGER_HELP } from "@/game/helpers";
 import { mp } from "@/game/multiplayer";
 import { buildTestScene, testAddCopy, testAddDummy, testRefill, testEnemyAttack, idleEnemyStep } from "@/game/testScene";
+import { ChatPanel, cleanChat, type ChatMsg } from "@/components/ChatPanel";
+import { getPlayerName, cleanPlayerName } from "@/storage";
 import { CardView } from "@/components/CardView";
 import { FxLayer, Banner } from "@/components/FxLayer";
 import { playSfx } from "@/game/sfx";
@@ -394,6 +396,12 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [mpStatus, setMpStatus] = useState("");
   const [role, setRole] = useState<Side>(resume?.role ?? "host");
   const roleRef = useRef<Side>(resume?.role ?? "host");
+  // ชื่อผู้เล่น + แชท (ออนไลน์)
+  const myNameRef = useRef(getPlayerName());
+  const [peerName, setPeerName] = useState("");
+  const [chat, setChat] = useState<ChatMsg[]>([]);
+  const chatSeq = useRef(0);
+  const recvTimes = useRef<number[]>([]);
   const persistRef = useRef<() => void>(() => {});
   const roomIdRef = useRef(resume?.roomId ?? "");
   const liveGameRef = useRef(!!resume);            // มีเกมที่กำลังเล่นอยู่แล้ว (เล่นต่อ / เคยเริ่มเกมแล้ว) — เพื่อนกลับเข้าห้องแล้วไม่สร้างเกมใหม่ทับ
@@ -440,6 +448,19 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [inspect, setInspect] = useState<{ card: Card; flagId?: string; fc?: FieldCard | null; note?: string } | null>(null);
 
   const mySide: Side = mode === "multiplayer" ? role : "host";
+  const myName = getPlayerName();
+  const foeName = mode === "bot" ? "บอท" : peerName;
+  useEffect(() => {
+    const mine = myName;
+    const other = mode === "bot" ? "บอท" : peerName;
+    setPlayerNames(mySide === "host" ? mine : other, mySide === "host" ? other : mine);
+  }, [myName, peerName, mode, mySide]);
+  const sendChat = (raw: string) => {
+    const text = cleanChat(raw);
+    if (!text) return;
+    mp.send({ type: "chat", text, name: myNameRef.current });
+    setChat(c => [...c, { id: ++chatSeq.current, from: "me" as const, text, t: Date.now() }].slice(-100));
+  };
   const oppSide: Side = mySide === "host" ? "guest" : "host";
   const me = game[mySide];
   const foe = game[oppSide];
@@ -498,7 +519,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       next.rev = (cur.rev ?? 0) + 1;
       next.fxSeq = cur.fxSeq ?? 0; // ตัวนับอนิเมชันไม่ถอยกลับ จะได้ไม่เล่นเอฟเฟกต์เก่าซ้ำ
       next.fx = [];
-      next.log = [...cur.log, `↩ ${mySide === "host" ? "ผู้สร้างห้อง" : "ผู้เข้าร่วม"} ${kind === "turn" ? "กลับไปต้นเทิร์น" : "ย้อนการกระทำล่าสุด"}: ${label}`].slice(-80);
+      next.log = [...cur.log, `↩ ${nameOf(mySide)} ${kind === "turn" ? "กลับไปต้นเทิร์น" : "ย้อนการกระทำล่าสุด"}: ${label}`].slice(-80);
       recalcAuras(next);
     }
     setAtkSels([]); setHandSel(null); setChargePick(false); setMenuTarget(null); setMoveSel(null); setLinkMode(false); setInspect(null);
@@ -555,6 +576,17 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         setImgTick(t => t + 1);
         return;
       }
+      if (typeof msg.name === "string") setPeerName(cleanPlayerName(msg.name));
+      if (msg.type === "chat") {
+        const text = cleanChat(typeof msg.text === "string" ? msg.text : "");
+        if (!text) return;
+        const now = Date.now();
+        const recent = recvTimes.current.filter(t => now - t < 3000);
+        if (recent.length >= 6) return; // กันสแปม
+        recvTimes.current = [...recent, now];
+        setChat(c => [...c, { id: ++chatSeq.current, from: "peer" as const, text, t: now }].slice(-100));
+        return;
+      }
       if (msg.cards) registerCards(Object.values(msg.cards));
       if (msg.flags) Object.values(msg.flags).forEach(f => {
         _remoteFlagCache[f.id] = { ...f, image: _remoteFlagCache[f.id]?.image ?? f.image };
@@ -569,13 +601,14 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           setConnected(true);
           setDropped(false);
           setShowRoomDialog(false);
-          mp.send({ type: "state", state: live, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
+          mp.send({ type: "state", state: live, name: myNameRef.current, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
           sendImages(hostDeck, allCards, hostFlag);
           setNotice({ title: "เพื่อนกลับเข้าห้องแล้ว", msg: "เล่นต่อจากสถานะเดิมได้เลย" });
           return;
         }
         const gDeck = msg.deck;
         const gFlag = msg.flags?.[gDeck.flagId] ?? Object.values(msg.flags ?? {})[0] ?? hostFlag;
+        setPlayerNames(myNameRef.current, cleanPlayerName(typeof msg.name === "string" ? msg.name : "")); // ให้ log ตอนเริ่มเกมใช้ชื่อจริงตั้งแต่บรรทัดแรก
         const gs = makeGame(hostDeck, gDeck, hostFlag, gFlag, allCards, rules);
         commit(gs);
         liveGameRef.current = true;
@@ -583,13 +616,13 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         setSynced(true);
         setConnected(true);
         setShowRoomDialog(false);
-        mp.send({ type: "state", state: gs, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
+        mp.send({ type: "state", state: gs, name: myNameRef.current, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
         sendImages(hostDeck, allCards, hostFlag);
         return;
       }
 
       if (msg.type === "requestSync" && roleRef.current === "host") {
-        mp.send({ type: "state", state: gameRef.current });
+        mp.send({ type: "state", state: gameRef.current, name: myNameRef.current });
         return;
       }
 
@@ -873,7 +906,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const doCounter = (opt: CounterOption) => requestCounter(opt, false);
   const doFreeCounter = (opt: CounterOption) => requestCounter(opt, true);
   function requestSync() {
-    if (roleRef.current === "guest") mp.send({ type: "requestSync" });
+    if (roleRef.current === "guest") mp.send({ type: "requestSync", name: myNameRef.current });
     else mp.send({ type: "state", state: gameRef.current });
   }
 
@@ -894,7 +927,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     mp.joinRoom(id)
       .then(() => {
         setRoomId(id);
-        mp.send({ type: "hello", deck: hostDeck, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
+        mp.send({ type: "hello", name: myNameRef.current, deck: hostDeck, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
         sendImages(hostDeck, allCards, hostFlag);
       })
       .catch(() => { if (!liveGameRef.current) { roleRef.current = "host"; setRole("host"); } }); // เล่นต่อ/ต่อกลับ: ห้ามสลับบทบาท
@@ -1473,7 +1506,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const b = "px-3 py-1.5 rounded-lg text-sm font-bold";
     return (
       <div className="rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-center gap-2" style={{ width: "min(100%, max(var(--mw), 760px))" }}>
-        <span className="font-display font-bold text-sm" style={{ color: turnColor }}>เทิร์น {game.turn} · {game.currentTurn === mySide ? "ของคุณ" : "ฝั่งตรงข้าม"}</span>
+        <span className="font-display font-bold text-sm" style={{ color: turnColor }}>เทิร์น {game.turn} · {game.currentTurn === mySide ? "ของคุณ" : foeName ? `ของ ${foeName}` : "ฝั่งตรงข้าม"}</span>
         <div className="flex items-center">
           {phases.map((ph, i) => {
             const cur = phases.findIndex(x => x.key === game.phase);
@@ -2558,9 +2591,9 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           <div className="flex items-center gap-2 min-w-0">
             <button onClick={requestExit} title="ออกจากเกม" className="btn !py-1.5 !px-3 !text-xs"><LogOut size={14} /> ออก</button>
             <div className="hidden sm:flex items-center gap-2 text-sm font-display font-bold min-w-0">
-              <button className="truncate max-w-[10rem] hover:underline" title="ดูความสามารถของ Flag" onClick={() => { const f = flagOf(me.flagId); if (f) setFlagInfo(f); }} style={{ color: getFlagColor(flagOf(me.flagId)) }}>{flagOf(me.flagId)?.name ?? "คุณ"}</button>
+              <button className="truncate max-w-[10rem] hover:underline" title="ดูความสามารถของ Flag" onClick={() => { const f = flagOf(me.flagId); if (f) setFlagInfo(f); }} style={{ color: getFlagColor(flagOf(me.flagId)) }}>{myName ? `${myName} · ` : ""}{flagOf(me.flagId)?.name ?? "คุณ"}</button>
               <span className="text-slate-500 text-xs">VS</span>
-              <button className="truncate max-w-[10rem] hover:underline" title="ดูความสามารถของ Flag" onClick={() => { const f = flagOf(foe.flagId); if (f) setFlagInfo(f); }} style={{ color: getFlagColor(flagOf(foe.flagId)) }}>{flagOf(foe.flagId)?.name ?? "ศัตรู"}</button>
+              <button className="truncate max-w-[10rem] hover:underline" title="ดูความสามารถของ Flag" onClick={() => { const f = flagOf(foe.flagId); if (f) setFlagInfo(f); }} style={{ color: getFlagColor(flagOf(foe.flagId)) }}>{foeName ? `${foeName} · ` : ""}{flagOf(foe.flagId)?.name ?? "ศัตรู"}</button>
             </div>
             {mode === "bot" && !testMode && (
               <select value={guestDeckId} onChange={e => changeBotDeck(e.target.value)} title="เปลี่ยนเด็คของบอท (เริ่มเกมใหม่)" className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs">
@@ -2653,6 +2686,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       {renderFreeCounterModal()}
       {renderFreeCallModal()}
       {renderZoneCallModal()}
+      {mode === "multiplayer" && <ChatPanel messages={chat} peerName={peerName || "เพื่อน"} myName={myName || "คุณ"} onSend={sendChat} />}
       {oppZoneCall && !game.winner && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[44] panel !rounded-2xl px-4 py-2 text-sm text-emerald-200 border-emerald-500/50">ศัตรูกำลังเลือกมอนสเตอร์ที่จะคอลลงสนาม...</div>
       )}

@@ -18,7 +18,10 @@ export type CounterOption = (
 
 export const POSITION_NAMES = ["ซ้าย", "กลาง", "ขวา"];
 const other = (s: Side): Side => (s === "host" ? "guest" : "host");
-const nameOf = (s: Side) => (s === "host" ? "ผู้สร้างห้อง" : "ผู้เข้าร่วม");
+// ชื่อผู้เล่นที่แสดงใน log: ตั้งจากหน้าสนามเมื่อรู้ชื่อ (ว่าง = ใช้ชื่อเริ่มต้น)
+const _names: Record<Side, string> = { host: "", guest: "" };
+export function setPlayerNames(host: string, guest: string) { _names.host = host.trim(); _names.guest = guest.trim(); }
+export const nameOf = (s: Side) => _names[s] || (s === "host" ? "ผู้สร้างห้อง" : "ผู้เข้าร่วม");
 
 /* ------------------------------------------------------------------ */
 /* Card cache                                                          */

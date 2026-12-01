@@ -297,3 +297,13 @@ export function compressImage(file: File, maxDim = 480, quality = 0.82): Promise
     img.src = url;
   });
 }
+
+// ชื่อผู้เล่น (แสดงในเกม / แชท)
+const NAME_KEY = "cbf_player_name";
+export const cleanPlayerName = (n: string) => n.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 14);
+export function getPlayerName(): string {
+  try { return cleanPlayerName(localStorage.getItem(NAME_KEY) ?? ""); } catch { return ""; }
+}
+export function savePlayerName(name: string): void {
+  try { localStorage.setItem(NAME_KEY, cleanPlayerName(name)); } catch { /* ignore */ }
+}

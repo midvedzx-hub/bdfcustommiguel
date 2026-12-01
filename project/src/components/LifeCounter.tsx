@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowLeft, Clock, Crown, Maximize2, RotateCcw, Settings, User, X } from "lucide-react";
+import { ArrowLeft, Clock, Crown, Maximize2, RotateCcw, Settings, User, Users, X } from "lucide-react";
 
 /* Life Counter เต็มจอ — ไว้ใช้เล่นจริงกับเพื่อน (ไม่เกี่ยวกับเกมในเว็บ)
  * - แตะครึ่งซ้าย = ลด · แตะครึ่งขวา = เพิ่ม · กดค้างเพื่อเพิ่ม/ลดต่อเนื่อง
@@ -32,7 +32,7 @@ function load(): LCState {
 const clamp = (n: number) => Math.max(MIN_LIFE, Math.min(MAX_LIFE, Math.round(n)));
 const fmtTime = (t: number) => new Date(t).toLocaleTimeString("th-TH", { hour12: false });
 
-export function LifeCounter({ onExit }: { onExit: () => void }) {
+export function LifeCounter({ onExit, onOnline }: { onExit: () => void; onOnline?: () => void }) {
   const [st, setSt] = useState<LCState>(load);
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
@@ -99,6 +99,7 @@ export function LifeCounter({ onExit }: { onExit: () => void }) {
         <RoundBtn title="กลับเมนู" onClick={onExit}><ArrowLeft size={18} /></RoundBtn>
         <RoundBtn title="ตั้งค่า" onClick={() => setShowSettings(true)}><Settings size={18} /></RoundBtn>
         <RoundBtn title="ประวัติ" onClick={() => setShowHistory(true)}><Clock size={18} /></RoundBtn>
+        {onOnline && <RoundBtn title="Life Counter ออนไลน์ (หลายเครื่อง/หลายคน)" onClick={onOnline}><Users size={18} /></RoundBtn>}
         <RoundBtn title="เริ่มใหม่" onClick={confirmReset}><RotateCcw size={18} /></RoundBtn>
       </div>
 

@@ -7,6 +7,7 @@ import { PlaySelect } from "@/components/PlaySelect";
 import { BattleArena } from "@/components/BattleArena";
 import { AudioControl } from "@/components/AudioControl";
 import { LifeCounter } from "@/components/LifeCounter";
+import { LifeRoom } from "@/components/LifeRoom";
 import { TeamRandomizer } from "@/components/TeamRandomizer";
 import { startBgm } from "@/game/bgm";
 import type { Card, Deck, RuleSet, GameState } from "@/types";
@@ -16,7 +17,7 @@ import { requestPersistentStorage } from "@/storage";
 import { loadSavedGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 import { DEFAULT_RULES } from "@/types";
 
-type Screen = "lobby" | "flag" | "card" | "deck" | "play" | "battle" | "life" | "team";
+type Screen = "lobby" | "flag" | "card" | "deck" | "play" | "battle" | "life" | "liferoom" | "team";
 
 function AppInner() {
   const [screen, setScreen] = useState<Screen>("lobby");
@@ -103,7 +104,8 @@ function AppInner() {
     );
   }
 
-  if (screen === "life") return <LifeCounter onExit={() => setScreen("lobby")} />;
+  if (screen === "life") return <LifeCounter onExit={() => setScreen("lobby")} onOnline={() => setScreen("liferoom")} />;
+  if (screen === "liferoom") return <LifeRoom onExit={() => setScreen("life")} />;
   if (screen === "team") return <TeamRandomizer onExit={() => setScreen("lobby")} />;
   if (screen === "flag") return <FlagMaker onBack={() => setScreen("lobby")} />;
   if (screen === "card") return <CardStudio onBack={() => { setCardDraft(null); setScreen("lobby"); }} startEditing={cardDraft ?? undefined} onTestCard={startCardTest} />;
