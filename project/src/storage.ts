@@ -1,6 +1,12 @@
 import type { Card, Flag, Deck, RuleSet, CustomKeyword } from "./types";
 import { DEFAULT_RULES, deckBuddies } from "./types";
 
+// ให้ระบบคลาวด์รู้ว่ามีการบันทึกข้อมูลในเครื่อง (ซิงก์เบื้องหลัง)
+export type SaveKind = "card" | "deck" | "flag" | "keyword" | "rules";
+let saveListener: ((k: SaveKind) => void) | null = null;
+export function setSaveListener(fn: ((k: SaveKind) => void) | null) { saveListener = fn; }
+const notify = (k: SaveKind) => { try { saveListener?.(k); } catch { /* ignore */ } };
+
 const KEYS = {
   flags: "cbf_flags",
   cards: "cbf_cards",
@@ -32,7 +38,9 @@ export function getFlags(): Flag[] {
 }
 
 export function saveFlags(flags: Flag[]): boolean {
-  return save(KEYS.flags, flags);
+  const ok = save(KEYS.flags, flags);
+  if (ok) notify("flag");
+  return ok;
 }
 
 // ย้ายการ์ดเก่า: เดิม Counter ทุกแบบใช้ trigger เดียว ตอนนี้แยก 【Counter】 (มือ/Set) กับ Counter 【Act】 (บนสนาม)
@@ -63,7 +71,9 @@ export function getCards(): Card[] {
 }
 
 export function saveCards(cards: Card[]): boolean {
-  return save(KEYS.cards, cards);
+  const ok = save(KEYS.cards, cards);
+  if (ok) notify("card");
+  return ok;
 }
 
 export function getDecks(): Deck[] {
@@ -71,7 +81,9 @@ export function getDecks(): Deck[] {
 }
 
 export function saveDecks(decks: Deck[]): boolean {
-  return save(KEYS.decks, decks);
+  const ok = save(KEYS.decks, decks);
+  if (ok) notify("deck");
+  return ok;
 }
 
 export function getRules(): RuleSet {
@@ -84,7 +96,7 @@ export function getRules(): RuleSet {
 }
 
 export function saveRules(rules: RuleSet): void {
-  try { localStorage.setItem("cbf_rules", JSON.stringify(rules)); } catch { /* ignore */ }
+  try { localStorage.setItem("cbf_rules", JSON.stringify(rules)); notify("rules"); } catch { /* ignore */ }
 }
 
 export function uid(): string {
@@ -99,7 +111,7 @@ export function getCustomKeywords(): CustomKeyword[] {
 }
 
 export function saveCustomKeywords(list: CustomKeyword[]): void {
-  try { localStorage.setItem("cbf_custom_kw", JSON.stringify(list)); } catch { /* ignore */ }
+  try { localStorage.setItem("cbf_custom_kw", JSON.stringify(list)); notify("keyword"); } catch { /* ignore */ }
 }
 
 export function exportAll(): string {

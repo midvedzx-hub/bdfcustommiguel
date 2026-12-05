@@ -2,7 +2,8 @@ import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, Chev
 import { getFlags, getCards, getDecks, importAll, backupAll } from "@/storage";
 import { ResumePanel, BackupBanner, BackupStatusLine } from "@/components/SaveBackupPanels";
 import type { SavedGame } from "@/game/savegame";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { CloudBar } from "@/components/CloudBar";
 import { CardView } from "@/components/CardView";
 
 interface Props {
@@ -18,6 +19,12 @@ interface Props {
 }
 
 export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLifeCounter, onTeamRandom, saved, onResume, onDiscardSave }: Props) {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    const f = () => bump(n => n + 1); // ซิงก์จากคลาวด์เสร็จ → นับจำนวนใหม่
+    window.addEventListener("cbf-cloud-applied", f);
+    return () => window.removeEventListener("cbf-cloud-applied", f);
+  }, []);
   const flags = getFlags();
   const cards = getCards();
   const decks = getDecks();
@@ -71,6 +78,7 @@ export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLife
       <div className="relative z-10 max-w-6xl mx-auto px-5 md:px-8 py-8 md:py-12 page-in">
         {saved && onResume && onDiscardSave && <ResumePanel saved={saved} onResume={onResume} onDiscard={onDiscardSave} />}
         <BackupBanner key={importMsg} />
+        <CloudBar />
 
         {/* Hero */}
         <section className="grid lg:grid-cols-[1.1fr_1fr] gap-10 items-center mb-14">
