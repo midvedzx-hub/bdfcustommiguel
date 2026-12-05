@@ -45,6 +45,14 @@
 - ออกจากระบบ: เลือกได้ว่าจะล้างข้อมูลในเครื่องนี้ด้วยไหม (ข้อมูลบนคลาวด์ไม่หาย)
 - ถ้าเครื่องนี้เคยซิงก์กับอีกบัญชี แล้วล็อกอินบัญชีใหม่ เกมจะถามว่าจะรวมข้อมูลหรือล้างก่อน
 
+## แก้ปัญหาที่พบบ่อย
+- **Invalid OAuth2 redirect_uri** (หน้า Discord): ใน Discord Developer Portal → OAuth2 → Redirects ต้องมี `https://<PROJECT-REF>.supabase.co/auth/v1/callback` ตรงทุกตัวอักษร และกด Save Changes
+- **permission denied for table user_items** (แถบซิงก์): ตารางยังไม่ให้สิทธิ์ผู้ล็อกอิน รัน 2 บรรทัดนี้ใน SQL Editor (หรือรัน `supabase/schema.sql` ใหม่ทั้งไฟล์) แล้วกด "ซิงก์ตอนนี้":
+  ```sql
+  grant usage on schema public to authenticated;
+  grant select, insert, update, delete on table public.user_items to authenticated;
+  ```
+
 ## ข้อจำกัดของเวอร์ชันนี้
 - รูปการ์ดยังเก็บในตัวการ์ดเป็น base64 (ใช้ได้เลย แต่กินพื้นที่ฐานข้อมูลเร็ว) เฟสถัดไปอาจย้ายรูปไปเก็บใน Supabase Storage
 - ซิงก์ผ่านการดึงเป็นระยะ ไม่ใช่เรียลไทม์ตลอด ถ้าแก้พร้อมกันสองเครื่อง ฉบับที่แก้หลังสุดชนะ

@@ -17,6 +17,12 @@ create table if not exists public.user_items (
 
 create index if not exists user_items_synced_idx on public.user_items (user_id, synced_at);
 
+-- สิทธิ์เข้าถึงตาราง: ให้เฉพาะผู้ที่ล็อกอินแล้ว (role authenticated) — ไม่ให้ anon
+-- (โปรเจกต์ Supabase ใหม่บางโปรเจกต์ไม่ให้สิทธิ์ตารางใหม่อัตโนมัติ ถ้าไม่มีบรรทัดนี้จะขึ้น "permission denied for table user_items")
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on table public.user_items to authenticated;
+revoke all on table public.user_items from anon;
+
 -- ความปลอดภัย: ทุกคนเห็น/แก้ได้เฉพาะแถวของตัวเอง
 alter table public.user_items enable row level security;
 
