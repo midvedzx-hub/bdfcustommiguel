@@ -30,6 +30,8 @@ import { CardView } from "@/components/CardView";
 import { FxLayer, Banner } from "@/components/FxLayer";
 import { playSfx } from "@/game/sfx";
 import { AudioControl } from "@/components/AudioControl";
+import { PlaymatControl } from "@/components/PlaymatControl";
+import { getPlaymat, playmatBackground, subscribePlaymat } from "@/game/playmat";
 import { buildSave, saveGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 
 interface Props {
@@ -436,6 +438,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [, setImgTick] = useState(0);
   const dragRef = useRef<Drag>(null);
   const [inspectMode, setInspectMode] = useState(false);
+  const [, playmatTick] = useState(0); // ธีมสนามของเรา (ตกแต่ง) เปลี่ยนแล้ววาดใหม่
+  useEffect(() => subscribePlaymat(() => playmatTick(n => n + 1)), []);
   const [soulTarget, setSoulTarget] = useState<string | null>(null); // เลือกการ์ดที่จะรับ Soul แล้ว (ขั้นที่ 2: เลือกใบจากมือ/สุสาน)
   const [soulPicks, setSoulPicks] = useState<SoulPick[]>([]);
   const [statTip, setStatTip] = useState<{ uid: string; stat: "power" | "defense" | "critical" | "size"; x: number; y: number } | null>(null); // ป้ายอธิบายที่มาของตัวเลขสถานะ
@@ -1182,7 +1186,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         className="relative rounded-2xl overflow-hidden transition-shadow duration-500"
         style={{
           width: "var(--mw)", height: "var(--mh)",
-          background: `radial-gradient(ellipse at 50% 90%, ${color}55, transparent 60%), repeating-linear-gradient(45deg, #9aa0ab 0 6px, #8d93a0 6px 12px)`,
+          background: isMine ? playmatBackground(getPlaymat(), color) : `radial-gradient(ellipse at 50% 90%, ${color}55, transparent 60%), repeating-linear-gradient(45deg, #9aa0ab 0 6px, #8d93a0 6px 12px)`,
           border: `3px solid ${active ? color : "#475569"}`,
           boxShadow: active ? `0 0 26px ${color}66` : "none",
         }}
@@ -2649,6 +2653,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           <button onClick={() => askUndo("turn")} disabled={histN === 0 || !!game.winner} title="กลับไปต้นเทิร์นนี้ (ล้างทุกการกระทำในเทิร์นนี้)" className="btn !py-1.5 !px-2.5 !text-xs disabled:opacity-40 disabled:cursor-not-allowed">⏮ ต้นเทิร์น</button>
           <button onClick={() => setInspectMode(v => !v)} title="โหมดดูการ์ด: คลิกการ์ดใบไหนก็ได้เพื่อดูความสามารถ (หรือคลิกขวา/ดับเบิลคลิก)" className={`btn !py-1.5 !px-2.5 !text-xs ${inspectMode ? "btn-primary" : ""}`}><Eye size={14} /> <span className="hidden md:inline">ดูการ์ด</span></button>
             <button onClick={() => setSandbox(v => !v)} title="Sandbox: เครื่องมือแก้เกมด้วยมือ" className={`btn !py-1.5 !px-2.5 !text-xs ${sandbox ? "!bg-fuchsia-700 !border-fuchsia-400/60" : ""}`}><Wrench size={14} /> <span className="hidden md:inline">Sandbox</span></button>
+            <PlaymatControl />
             <AudioControl variant="inline" />
           </div>
         </div>
