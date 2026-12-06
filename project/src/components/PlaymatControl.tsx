@@ -3,21 +3,13 @@ import { Palette, Upload, RotateCcw } from "lucide-react";
 import { compressImage } from "@/storage";
 import { PLAYMAT_PRESETS, getPlaymat, setPlaymat, subscribePlaymat } from "@/game/playmat";
 
-// ปุ่มเปลี่ยนรูป/ธีมสนามฝั่งเรา (ตกแต่งอย่างเดียว) — โผล่เป็นหน้าต่างเล็กใต้ปุ่ม
-export function PlaymatControl() {
-  const [open, setOpen] = useState(false);
+// เนื้อหาหมวด “สนาม” ในหน้าต่าง Customize: เปลี่ยนรูป/ธีมสนามฝั่งเรา (ตกแต่งอย่างเดียว)
+export function PlaymatPanel() {
   const [, tick] = useState(0);
   const [msg, setMsg] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => subscribePlaymat(() => tick(n => n + 1)), []);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", h);
-    return () => document.removeEventListener("mousedown", h);
-  }, [open]);
 
   const s = getPlaymat();
 
@@ -33,14 +25,11 @@ export function PlaymatControl() {
   }
 
   return (
-    <div ref={ref} className="relative">
-      <button onClick={() => setOpen(o => !o)} title="เปลี่ยนรูป/ธีมสนามของเรา (ตกแต่งอย่างเดียว)" className="btn !py-1.5 !px-2.5 !text-xs"><Palette size={14} /> <span className="hidden sm:inline">สนาม</span></button>
-      {open && (
-        <div className="absolute top-11 right-0 z-50 w-80 panel p-4 shadow-2xl text-sm text-slate-100" style={{ background: "rgba(10,15,30,.97)" }}>
-          <div className="flex items-center gap-2 mb-1 text-cyan-300 font-display font-bold"><Palette size={16} /> สนามของเรา</div>
-          <div className="text-[11px] text-slate-400 mb-3">ตกแต่งอย่างเดียว ไม่กระทบเกม · เห็นเฉพาะในเครื่องเรา (เพื่อนยังเห็นสนามเราแบบปกติ)</div>
+    <div className="text-sm text-slate-100">
+          <div className="flex items-center gap-2 mb-1 text-cyan-300 font-display font-bold"><Palette size={16} /> Customize — สนามของเรา</div>
+          <div className="text-[11px] text-slate-400 mb-3">ตกแต่งอย่างเดียว ไม่กระทบเกม · ตอนเล่นกับเพื่อน เพื่อนจะเห็นสนามของเราด้วย (ปิดได้ด้านล่าง)</div>
 
-          <div className="grid grid-cols-3 gap-2 mb-3">
+          <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mb-3">
             {PLAYMAT_PRESETS.map(p => {
               const on = !s.custom && s.preset === p.id;
               return (
@@ -66,10 +55,19 @@ export function PlaymatControl() {
             </div>
           )}
 
+          <div className="space-y-2 mb-3 border-t border-slate-700 pt-3">
+            <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer">
+              <span>ให้เพื่อนเห็นสนามของเรา</span>
+              <input type="checkbox" checked={s.share} onChange={e => setPlaymat({ share: e.target.checked })} />
+            </label>
+            <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer">
+              <span>แสดงสนามที่เพื่อนตั้ง (ฝั่งศัตรู)</span>
+              <input type="checkbox" checked={s.showPeer} onChange={e => setPlaymat({ showPeer: e.target.checked })} />
+            </label>
+          </div>
+
           {msg && <div className="text-xs text-amber-300 mb-2">{msg}</div>}
           <button onClick={() => { setPlaymat({ preset: "default", custom: "", dim: 25 }); setMsg(""); }} className="text-xs text-slate-400 hover:text-white flex items-center gap-1"><RotateCcw size={12} /> กลับเป็นค่าเริ่มต้น</button>
-        </div>
-      )}
     </div>
   );
 }

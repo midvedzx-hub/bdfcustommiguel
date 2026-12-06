@@ -30,8 +30,9 @@ import { CardView } from "@/components/CardView";
 import { FxLayer, Banner } from "@/components/FxLayer";
 import { playSfx } from "@/game/sfx";
 import { AudioControl } from "@/components/AudioControl";
-import { PlaymatControl } from "@/components/PlaymatControl";
-import { getPlaymat, playmatBackground, subscribePlaymat } from "@/game/playmat";
+import { CustomizeControl } from "@/components/CustomizeControl";
+import { getPlaymat, playmatBackground, subscribePlaymat, sanitizePlaymat, shrinkDataUrl } from "@/game/playmat";
+import type { PlaymatSettings } from "@/game/playmat";
 import { buildSave, saveGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 
 interface Props {
@@ -438,7 +439,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [, setImgTick] = useState(0);
   const dragRef = useRef<Drag>(null);
   const [inspectMode, setInspectMode] = useState(false);
-  const [, playmatTick] = useState(0); // ธีมสนามของเรา (ตกแต่ง) เปลี่ยนแล้ววาดใหม่
+  const [pmVer, playmatTick] = useState(0); // ธีมสนามของเรา (ตกแต่ง) เปลี่ยนแล้ววาดใหม่ + ส่งให้เพื่อน
+  const [peerMat, setPeerMat] = useState<PlaymatSettings | null>(null); // ธีมสนามที่เพื่อนตั้ง (รับมา)
   useEffect(() => subscribePlaymat(() => playmatTick(n => n + 1)), []);
   const [soulTarget, setSoulTarget] = useState<string | null>(null); // เลือกการ์ดที่จะรับ Soul แล้ว (ขั้นที่ 2: เลือกใบจากมือ/สุสาน)
   const [soulPicks, setSoulPicks] = useState<SoulPick[]>([]);
@@ -564,6 +566,19 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   }
   undoFnRef.current = () => askUndo("last");
 
+  // ส่งธีมสนามของเราให้เพื่อนเห็น (ปิดการแชร์ = ส่งแบบปกติให้เพื่อนกลับไปเห็นสนามเราแบบเดิม)
+  async function sendPlaymat() {
+    const s = getPlaymat();
+    if (!s.share) { mp.send({ type: "playmat", playmat: { preset: "default", dim: s.dim } }); return; }
+    const image = s.custom ? await shrinkDataUrl(s.custom) : "";
+    mp.send({ type: "playmat", playmat: { preset: s.preset, image, dim: s.dim } });
+  }
+  useEffect(() => {
+    if (mode !== "multiplayer" || !connected) return;
+    const t = setTimeout(() => { void sendPlaymat(); }, 400); // หน่วงนิดหน่อย กันส่งรัวตอนลากแถบความมืด
+    return () => clearTimeout(t);
+  }, [connected, pmVer]); // eslint-disable-line react-hooks/exhaustive-deps
+
   /* ---------------- Multiplayer messages ---------------- */
   useEffect(() => {
     mp.onMessage = (msg: SyncMessage) => {
@@ -578,7 +593,9 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         setImgTick(t => t + 1);
         return;
       }
+      if (msg.type === "playmat") { setPeerMat(sanitizePlaymat(msg.playmat)); return; }
       if (typeof msg.name === "string") setPeerName(cleanPlayerName(msg.name));
+      if ((msg.type === "hello" || msg.type === "requestSync") && mode === "multiplayer") void sendPlaymat(); // เพื่อนเพิ่งเข้า/ขอซิงค์ ส่งสนามของเราให้ด้วย
       if (msg.type === "chat") {
         const text = cleanChat(typeof msg.text === "string" ? msg.text : "");
         if (!text) return;
@@ -1186,7 +1203,9 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         className="relative rounded-2xl overflow-hidden transition-shadow duration-500"
         style={{
           width: "var(--mw)", height: "var(--mh)",
-          background: isMine ? playmatBackground(getPlaymat(), color) : `radial-gradient(ellipse at 50% 90%, ${color}55, transparent 60%), repeating-linear-gradient(45deg, #9aa0ab 0 6px, #8d93a0 6px 12px)`,
+          background: isMine ? playmatBackground(getPlaymat(), color)
+            : (mode === "multiplayer" && peerMat && getPlaymat().showPeer) ? playmatBackground(peerMat, color)
+            : `radial-gradient(ellipse at 50% 90%, ${color}55, transparent 60%), repeating-linear-gradient(45deg, #9aa0ab 0 6px, #8d93a0 6px 12px)`,
           border: `3px solid ${active ? color : "#475569"}`,
           boxShadow: active ? `0 0 26px ${color}66` : "none",
         }}
@@ -2653,7 +2672,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           <button onClick={() => askUndo("turn")} disabled={histN === 0 || !!game.winner} title="กลับไปต้นเทิร์นนี้ (ล้างทุกการกระทำในเทิร์นนี้)" className="btn !py-1.5 !px-2.5 !text-xs disabled:opacity-40 disabled:cursor-not-allowed">⏮ ต้นเทิร์น</button>
           <button onClick={() => setInspectMode(v => !v)} title="โหมดดูการ์ด: คลิกการ์ดใบไหนก็ได้เพื่อดูความสามารถ (หรือคลิกขวา/ดับเบิลคลิก)" className={`btn !py-1.5 !px-2.5 !text-xs ${inspectMode ? "btn-primary" : ""}`}><Eye size={14} /> <span className="hidden md:inline">ดูการ์ด</span></button>
             <button onClick={() => setSandbox(v => !v)} title="Sandbox: เครื่องมือแก้เกมด้วยมือ" className={`btn !py-1.5 !px-2.5 !text-xs ${sandbox ? "!bg-fuchsia-700 !border-fuchsia-400/60" : ""}`}><Wrench size={14} /> <span className="hidden md:inline">Sandbox</span></button>
-            <PlaymatControl />
+            <CustomizeControl />
             <AudioControl variant="inline" />
           </div>
         </div>

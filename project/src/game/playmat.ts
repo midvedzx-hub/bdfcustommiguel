@@ -25,9 +25,9 @@ export const PLAYMAT_PRESETS: PlaymatPreset[] = [
     css: () => "linear-gradient(180deg,#111827,#030712)" },
 ];
 
-export interface PlaymatSettings { preset: string; custom: string; dim: number } // dim 0-70 = ความมืดทับรูปเพื่อให้การ์ดอ่านง่าย
+export interface PlaymatSettings { preset: string; custom: string; dim: number; share: boolean; showPeer: boolean } // share = ให้เพื่อนเห็นสนามเรา · showPeer = แสดงสนามที่เพื่อนตั้ง // dim 0-70 = ความมืดทับรูปเพื่อให้การ์ดอ่านง่าย
 const KEY = "cbf_playmat";
-const DEFAULT: PlaymatSettings = { preset: "default", custom: "", dim: 25 };
+const DEFAULT: PlaymatSettings = { preset: "default", custom: "", dim: 25, share: true, showPeer: true };
 
 function load(): PlaymatSettings {
   try {
@@ -38,6 +38,8 @@ function load(): PlaymatSettings {
       preset: typeof o.preset === "string" ? o.preset : "default",
       custom: typeof o.custom === "string" ? o.custom : "",
       dim: typeof o.dim === "number" ? Math.min(70, Math.max(0, o.dim)) : 25,
+      share: o.share !== false,
+      showPeer: o.showPeer !== false,
     };
   } catch { return { ...DEFAULT }; }
 }
@@ -60,8 +62,47 @@ export function setPlaymat(patch: Partial<PlaymatSettings>): boolean {
 export function playmatBackground(s: PlaymatSettings, flagColor: string): string {
   if (s.custom) {
     const d = (s.dim / 100).toFixed(2);
-    return `linear-gradient(rgba(2,6,23,${d}), rgba(2,6,23,${d})), url(${s.custom}) center / cover no-repeat`;
+    return `linear-gradient(rgba(2,6,23,${d}), rgba(2,6,23,${d})), url("${s.custom}") center / cover no-repeat`;
   }
   const p = PLAYMAT_PRESETS.find(x => x.id === s.preset) ?? PLAYMAT_PRESETS[0];
   return p.css(flagColor);
+}
+
+// ---- ส่งสนามให้เพื่อนเห็น (ผู้เล่นหลายคน) ----
+const IMG_RE = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+const MAX_WIRE_IMG = 600_000; // ตัวอักษร (~450KB) — รูปที่ใหญ่กว่านี้ไม่รับ
+
+// ตรวจข้อมูลที่รับจากเพื่อน (ห้ามเชื่อ): ธีมต้องมีอยู่จริง รูปต้องเป็น data URL ของรูปภาพเท่านั้นและไม่ใหญ่เกิน
+export function sanitizePlaymat(v: unknown): PlaymatSettings | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as { preset?: unknown; image?: unknown; dim?: unknown };
+  const preset = typeof o.preset === "string" && PLAYMAT_PRESETS.some(p => p.id === o.preset) ? o.preset : "default";
+  const image = typeof o.image === "string" && o.image.length <= MAX_WIRE_IMG && IMG_RE.test(o.image) ? o.image : "";
+  const dim = typeof o.dim === "number" && isFinite(o.dim) ? Math.min(70, Math.max(0, o.dim)) : 25;
+  return { preset, custom: image, dim, share: true, showPeer: true };
+}
+
+// ย่อรูปสนามให้เล็กลงก่อนส่ง (ให้ส่งผ่านเน็ตได้เร็ว) — แคชไว้ไม่ย่อซ้ำ
+const shrinkCache = new Map<string, string>();
+export function shrinkDataUrl(src: string, maxDim = 720, quality = 0.72): Promise<string> {
+  const hit = shrinkCache.get(src);
+  if (hit) return Promise.resolve(hit);
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) { resolve(""); return; }
+      ctx.drawImage(img, 0, 0, w, h);
+      const out = canvas.toDataURL("image/jpeg", quality);
+      shrinkCache.set(src, out);
+      resolve(out.length <= MAX_WIRE_IMG ? out : "");
+    };
+    img.onerror = () => resolve("");
+    img.src = src;
+  });
 }

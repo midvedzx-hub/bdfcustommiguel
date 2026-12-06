@@ -516,7 +516,8 @@ export type FxEvent = { id: number } & (
 export type FxInput = FxEvent extends infer E ? (E extends FxEvent ? Omit<E, "id"> : never) : never;
 
 export interface SyncMessage {
-  type: "state" | "action" | "chat" | "hello" | "requestSync" | "image" | "needImages";
+  type: "state" | "action" | "chat" | "hello" | "requestSync" | "image" | "needImages" | "playmat";
+  playmat?: { preset: string; image?: string; dim: number }; // ธีมสนามของผู้ส่ง (ตกแต่ง) ให้อีกฝั่งเห็น
   name?: string;                  // ชื่อผู้เล่นของผู้ส่ง (แนบไปกับ hello / state ตอนจับคู่)
   imageFor?: { id: string; image: string };
   ids?: string[];
