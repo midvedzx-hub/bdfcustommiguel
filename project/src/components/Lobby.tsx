@@ -5,6 +5,7 @@ import type { SavedGame } from "@/game/savegame";
 import { useEffect, useRef, useState } from "react";
 import { CloudBar } from "@/components/CloudBar";
 import { CardView } from "@/components/CardView";
+import { CustomizeControl } from "@/components/CustomizeControl";
 
 interface Props {
   onFlagMaker: () => void;
@@ -94,6 +95,7 @@ export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLife
                 <Swords size={20} /> {ready ? "เข้าสนามแข่ง" : `เริ่มเลย: ${steps[Math.max(0, nextStep)].text}`}
               </button>
               <button onClick={onCardStudio} className="btn btn-lg"><Layers size={18} /> ออกแบบการ์ด</button>
+            <CustomizeControl size="lg" />
             </div>
             <div className="flex gap-3">
               {[{ n: flags.length, l: "Flag", c: "#22d3ee" }, { n: cards.length, l: "การ์ด", c: "#34d399" }, { n: decks.length, l: "เด็ค", c: "#fbbf24" }].map(s => (

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Palette, Upload, RotateCcw } from "lucide-react";
 import { compressImage } from "@/storage";
-import { PLAYMAT_PRESETS, getPlaymat, setPlaymat, subscribePlaymat } from "@/game/playmat";
+import { PLAYMAT_PRESETS, getPlaymat, playmatBackground, setPlaymat, subscribePlaymat } from "@/game/playmat";
 
 // เนื้อหาหมวด “สนาม” ในหน้าต่าง Customize: เปลี่ยนรูป/ธีมสนามฝั่งเรา (ตกแต่งอย่างเดียว)
 export function PlaymatPanel() {
@@ -28,6 +28,8 @@ export function PlaymatPanel() {
     <div className="text-sm text-slate-100">
           <div className="flex items-center gap-2 mb-1 text-cyan-300 font-display font-bold"><Palette size={16} /> Customize — สนามของเรา</div>
           <div className="text-[11px] text-slate-400 mb-3">ตกแต่งอย่างเดียว ไม่กระทบเกม · ตอนเล่นกับเพื่อน เพื่อนจะเห็นสนามของเราด้วย (ปิดได้ด้านล่าง)</div>
+
+          <div className="h-24 rounded-xl border border-slate-600 mb-3 flex items-end justify-start p-2 text-[11px] text-white/80" style={{ background: playmatBackground(s, "#22d3ee") }}>ตัวอย่างสนาม</div>
 
           <div className="grid grid-cols-3 sm:grid-cols-5 gap-2 mb-3">
             {PLAYMAT_PRESETS.map(p => {

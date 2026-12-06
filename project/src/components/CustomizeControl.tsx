@@ -13,7 +13,7 @@ const SECTIONS: CustomizeSection[] = [
   // ตัวอย่างหมวดที่จะเพิ่มภายหลัง: { id: "sleeve", label: "สลีฟการ์ด", icon: <Layers size={15} />, render: () => <SleevePanel /> }
 ];
 
-export function CustomizeControl() {
+export function CustomizeControl({ size = "sm" }: { size?: "sm" | "lg" }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState(SECTIONS[0].id);
 
@@ -28,9 +28,15 @@ export function CustomizeControl() {
 
   return (
     <>
-      <button onClick={() => setOpen(true)} title="Customize: ปรับแต่งหน้าตาเกม (สนาม ฯลฯ)" className="btn !py-1.5 !px-2.5 !text-xs">
-        <Sparkles size={14} /> <span className="hidden sm:inline">Customize</span>
-      </button>
+      {size === "lg" ? (
+        <button onClick={() => setOpen(true)} title="Customize: ปรับแต่งหน้าตาเกม (สนาม ฯลฯ)" className="btn btn-lg">
+          <Sparkles size={18} /> Customize
+        </button>
+      ) : (
+        <button onClick={() => setOpen(true)} title="Customize: ปรับแต่งหน้าตาเกม (สนาม ฯลฯ)" className="btn !py-1.5 !px-2.5 !text-xs">
+          <Sparkles size={14} /> <span className="hidden sm:inline">Customize</span>
+        </button>
+      )}
       {open && createPortal(
         <div className="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4" onClick={() => setOpen(false)}>
           <div className="bg-slate-900 text-slate-100 border-2 border-cyan-600 rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()}>
