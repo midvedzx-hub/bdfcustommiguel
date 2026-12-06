@@ -529,13 +529,11 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     if (byMe && mode === "multiplayer") mp.send({ type: "state", state: next, undo: kind, undoNote: label });
   }
   function canUndoLast(): string | null {
-    if (game.winner) return "เกมจบแล้ว";
     if (mode === "multiplayer" && !syncedRef.current) return "ยังไม่ได้เชื่อมต่อกับเพื่อน";
     if (histRef.current.length === 0) return "ยังไม่มีการกระทำให้ย้อน";
     return null;
   }
   function canUndoTurn(): string | null {
-    if (game.winner) return "เกมจบแล้ว";
     if (mode === "multiplayer" && !syncedRef.current) return "ยังไม่ได้เชื่อมต่อกับเพื่อน";
     if (!turnStartsRef.current.get(game.turn)) return "ไม่มีข้อมูลต้นเทิร์นนี้";
     if (!histRef.current.some(h => h.before.turn === game.turn)) return "ตอนนี้อยู่ที่ต้นเทิร์นอยู่แล้ว";
@@ -2249,6 +2247,28 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     );
   }
 
+  // กล่องยืนยันการย้อน (ใช้ทั้งตอนเล่นและหน้าชนะ/แพ้)
+  function renderUndoAsk() {
+    if (!undoAsk) return null;
+    return (
+      <div className="fixed inset-0 bg-black/60 z-[65] flex items-center justify-center p-4" onClick={() => setUndoAsk(null)}>
+        <div className="bg-slate-900 border-2 border-amber-500 rounded-2xl p-5 max-w-sm w-full shadow-2xl" onClick={e => e.stopPropagation()}>
+          <h3 className="font-display text-lg font-bold text-amber-300 mb-2">{undoAsk === "turn" ? "กลับไปต้นเทิร์นนี้?" : "ย้อนการกระทำล่าสุด?"}</h3>
+          <p className="text-sm text-slate-200 mb-4 leading-relaxed">
+            {undoAsk === "turn"
+              ? `ทุกการกระทำในเทิร์น ${game.turn} จะถูกยกเลิก และสถานะเกมกลับไปเหมือนตอนเริ่มเทิร์นนี้`
+              : `ย้อนกลับไปก่อน: ${histRef.current[histRef.current.length - 1]?.label ?? "การกระทำล่าสุด"}`}
+            {mode === "multiplayer" ? " (เพื่อนจะเห็นการย้อนนี้ด้วย)" : ""}
+          </p>
+          <div className="flex gap-2">
+            <button onClick={() => doUndo(undoAsk)} className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 rounded-xl font-bold">ยืนยัน</button>
+            <button onClick={() => setUndoAsk(null)} className="flex-1 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl">ยกเลิก</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   function renderNotice() {
     if (!notice) return null;
     return (
@@ -2575,7 +2595,23 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           <Crown size={84} className="mx-auto mb-4 crown-float" style={{ color: myWin ? "#fbbf24" : "#64748b", filter: myWin ? "drop-shadow(0 0 22px #fbbf24)" : "none" }} />
           <h2 className="result-in font-display text-6xl font-extrabold mb-3" style={{ color: col, textShadow: `0 0 30px ${col}` }}>{myWin ? "ชนะ!" : "แพ้!"}</h2>
           <p className="text-slate-300 mb-2">{game.log[game.log.length - 1]}</p>
+          {(() => {
+            const lastWhy = canUndoLast();
+            const turnWhy = canUndoTurn();
+            if (lastWhy && turnWhy) return null;
+            return (
+              <div className="mt-4 mb-1">
+                <p className="text-xs text-slate-400 mb-2">กดพลาด? ย้อนกลับไปเล่นต่อได้{mode === "multiplayer" ? " (เพื่อนจะเห็นการย้อนนี้ด้วย)" : ""}</p>
+                <div className="flex gap-2 justify-center flex-wrap">
+                  {!lastWhy && <button onClick={() => askUndo("last")} className="px-5 py-2.5 bg-amber-600 hover:bg-amber-500 rounded-xl font-bold transition" data-testid="undo-win-last">↩ ย้อนกลับไปก่อนชนะ</button>}
+                  {!turnWhy && <button onClick={() => askUndo("turn")} className="px-5 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl transition" data-testid="undo-win-turn">⏮ กลับไปต้นเทิร์นนี้</button>}
+                </div>
+              </div>
+            );
+          })()}
           <button onClick={() => { if (!testMode) clearSavedGame(); onExit(); }} className="mt-4 px-8 py-3 bg-cyan-600 hover:bg-cyan-500 rounded-xl transition font-bold hover:scale-105">กลับเมนู</button>
+          {renderNotice()}
+          {renderUndoAsk()}
         </div>
       </div>
     );
@@ -2710,23 +2746,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       {renderStatTip()}
       {renderInspect()}
       {renderNotice()}
-      {undoAsk && (
-        <div className="fixed inset-0 bg-black/60 z-[65] flex items-center justify-center p-4" onClick={() => setUndoAsk(null)}>
-          <div className="bg-slate-900 border-2 border-amber-500 rounded-2xl p-5 max-w-sm w-full shadow-2xl" onClick={e => e.stopPropagation()}>
-            <h3 className="font-display text-lg font-bold text-amber-300 mb-2">{undoAsk === "turn" ? "กลับไปต้นเทิร์นนี้?" : "ย้อนการกระทำล่าสุด?"}</h3>
-            <p className="text-sm text-slate-200 mb-4 leading-relaxed">
-              {undoAsk === "turn"
-                ? `ทุกการกระทำในเทิร์น ${game.turn} จะถูกยกเลิก และสถานะเกมกลับไปเหมือนตอนเริ่มเทิร์นนี้`
-                : `ย้อนกลับไปก่อน: ${histRef.current[histRef.current.length - 1]?.label ?? "การกระทำล่าสุด"}`}
-              {mode === "multiplayer" ? " (เพื่อนจะเห็นการย้อนนี้ด้วย)" : ""}
-            </p>
-            <div className="flex gap-2">
-              <button onClick={() => doUndo(undoAsk)} className="flex-1 py-2 bg-amber-600 hover:bg-amber-500 rounded-xl font-bold">ยืนยัน</button>
-              <button onClick={() => setUndoAsk(null)} className="flex-1 py-2 bg-slate-700 hover:bg-slate-600 rounded-xl">ยกเลิก</button>
-            </div>
-          </div>
-        </div>
-      )}
+      {renderUndoAsk()}
 
       {exitAsk && (
         <div className="fixed inset-0 bg-black/75 z-[70] flex items-center justify-center p-4" onClick={() => setExitAsk(false)}>
