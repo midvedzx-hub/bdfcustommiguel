@@ -16,6 +16,7 @@ import { keywordValue,
   passCounter, maxAttacks, hasKeyword, changeLife, addGauge, addLog, POSITION_NAMES,
   sandboxMoveCard, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
   sandboxAdjustStat, sandboxAdjustSize, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
+  maskForSpectator, collectPublicCardIds,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, targetEffectLabel,
 } from "@/game/engine";
@@ -36,7 +37,8 @@ import type { PlaymatSettings } from "@/game/playmat";
 import { buildSave, saveGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 
 interface Props {
-  mode: "bot" | "multiplayer";
+  mode: "bot" | "multiplayer" | "spectate"; // spectate = ผู้ชม: ต่อห้องเพื่อนแบบอ่านอย่างเดียว
+  spectateRoom?: string;
   hostDeck: Deck;
   rules?: RuleSet;
   initialState?: GameState; // ใช้ทดสอบ/แสดงตัวอย่าง
@@ -360,9 +362,21 @@ export function botStep(s: GameState): GameState {
   return s;
 }
 
+// ---- ผู้ชม (Spectate) ----
+const SPEC_FLAG = { id: "spec-flag", name: "-", image: "", color: "#64748b", life: 10, startHand: 0, startGauge: 0, effect: "" } as Flag;
+// ผู้ชมเห็นกระดานอย่างเดียว: ตัดสิ่งที่เป็นหน้าต่างตัดสินใจ/Counter ออก และถือว่า Mulligan เสร็จแล้ว (ไม่มีอะไรให้ผู้ชมต้องกด)
+function sanitizeForSpectate(s: GameState): GameState {
+  return { ...s, battle: null, moveWindow: null, spellWindow: null, pendingLook: null, pendingSoul: null, pendingTarget: null, pendingZoneCall: null, pendingFreeCall: null, mulligan: { host: true, guest: true } };
+}
+function makeSpectatePlaceholder(rules: RuleSet): GameState {
+  const deck: Deck = { id: "spectate", name: "-", flagId: SPEC_FLAG.id, cardIds: [], buddyId: null, buddyIds: [] };
+  return { ...sanitizeForSpectate(createInitialState(deck, deck, SPEC_FLAG, SPEC_FLAG, [], rules)), winner: null };
+}
+
 /* ------------------------------------------------------------------ */
-export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialState, testCard, extraCards, resume, onExit }: Props) {
+export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialState, testCard, extraCards, resume, spectateRoom, onExit }: Props) {
   const testMode = !!testCard;
+  const spectating = mode === "spectate";
   const [allCards] = useState<Card[]>(() => {
     const base = getCards();
     if (!extraCards?.length) return base;
@@ -383,12 +397,12 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     return true;
   });
 
-  const hostFlag = allFlags.find(f => f.id === hostDeck.flagId) ?? allFlags[0];
+  const hostFlag = allFlags.find(f => f.id === hostDeck.flagId) ?? allFlags[0] ?? (spectating ? SPEC_FLAG : allFlags[0]);
   const [guestDeckId, setGuestDeckId] = useState<string>(resume?.guestDeckId ?? allDecks[0]?.id ?? hostDeck.id);
   const guestDeck = allDecks.find(d => d.id === guestDeckId) ?? hostDeck;
   const guestFlag = allFlags.find(f => f.id === guestDeck.flagId) ?? hostFlag;
 
-  const [game, setGame] = useState<GameState>(() => initialState ?? resume?.state ?? makeGame(hostDeck, guestDeck, hostFlag, guestFlag, allCards, rules));
+  const [game, setGame] = useState<GameState>(() => initialState ?? resume?.state ?? (spectating ? makeSpectatePlaceholder(rules) : makeGame(hostDeck, guestDeck, hostFlag, guestFlag, allCards, rules)));
   const gameRef = useRef<GameState>(game);
 
   const [menuTarget, setMenuTarget] = useState<MenuTarget>(null);
@@ -402,6 +416,16 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   // ชื่อผู้เล่น + แชท (ออนไลน์)
   const myNameRef = useRef(getPlayerName());
   const [peerName, setPeerName] = useState("");
+  // ผู้ชม: มุมมอง (ดูจากฝั่งไหน) / สถานะการต่อ / ชื่อผู้เล่น — เจ้าของห้อง: จำนวนผู้ชมที่ต่ออยู่
+  const [specView, setSpecView] = useState<Side>("host");
+  const [specStatus, setSpecStatus] = useState<"connecting" | "waiting" | "live" | "dropped" | "error">("connecting");
+  const [specNames, setSpecNames] = useState<{ host: string; guest: string } | null>(null);
+  const [specCount, setSpecCount] = useState(0);
+  const specLiveRef = useRef(false);
+  const specKnownRef = useRef<Map<string, Set<string>>>(new Map());
+  const specTimer = useRef<number | undefined>(undefined);
+  const peerNameRef = useRef("");
+  peerNameRef.current = peerName;
   const [chat, setChat] = useState<ChatMsg[]>([]);
   const chatSeq = useRef(0);
   const recvTimes = useRef<number[]>([]);
@@ -453,14 +477,15 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const prevPhase = useRef({ turn: 0, phase: "", started: false });
   const [inspect, setInspect] = useState<{ card: Card; flagId?: string; fc?: FieldCard | null; note?: string } | null>(null);
 
-  const mySide: Side = mode === "multiplayer" ? role : "host";
-  const myName = getPlayerName();
-  const foeName = mode === "bot" ? "บอท" : peerName;
+  const mySide: Side = spectating ? specView : mode === "multiplayer" ? role : "host";
+  const myName = spectating ? (specNames?.[specView] || "ผู้เล่น") : getPlayerName();
+  const foeName = spectating ? (specNames?.[specView === "host" ? "guest" : "host"] || "ผู้เล่น") : mode === "bot" ? "บอท" : peerName;
   useEffect(() => {
     const mine = myName;
+    if (spectating) { setPlayerNames(specNames?.host || "ผู้เล่น 1", specNames?.guest || "ผู้เล่น 2"); return; }
     const other = mode === "bot" ? "บอท" : peerName;
     setPlayerNames(mySide === "host" ? mine : other, mySide === "host" ? other : mine);
-  }, [myName, peerName, mode, mySide]);
+  }, [myName, peerName, mode, mySide, specNames, spectating]);
   const sendChat = (raw: string) => {
     const text = cleanChat(raw);
     if (!text) return;
@@ -471,7 +496,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const me = game[mySide];
   const foe = game[oppSide];
   const started = game.mulligan.host && game.mulligan.guest;
-  const isMyTurn = game.currentTurn === mySide && !game.winner && started;
+  const isMyTurn = !spectating && game.currentTurn === mySide && !game.winner && started;
   const attackPhaseName = game.rules.useAttackPhase ? "attack" : "main";
   const sw = game.spellWindow ?? null;
   const iAmDefender = (!!game.battle && game.battle.attackerSide !== mySide) || (!!sw && sw.casterSide !== mySide);
@@ -508,6 +533,56 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     if (next.turn !== prev.turn || (mDone(next) && !mDone(prev))) turnStartsRef.current.set(next.turn, next);
     gameRef.current = next;
     setGame(next);
+    scheduleSpecBroadcast();
+  }
+
+  /* ---------------- ผู้ชม (Spectate) ---------------- */
+  // เจ้าของห้อง: ส่งสถานะเกมที่ซ่อนมือ/เด็ค/เกจ/การ์ด Set คว่ำแล้วให้ผู้ชมทุกคน (หรือเฉพาะคนที่เพิ่งเข้า) พร้อมข้อมูลการ์ดที่เห็นได้ + รูปทยอยส่งทีหลัง
+  function scheduleSpecBroadcast() {
+    if (mode !== "multiplayer" || roleRef.current !== "host" || mp.spectatorIds().length === 0) return;
+    window.clearTimeout(specTimer.current);
+    specTimer.current = window.setTimeout(() => broadcastSpec(), 40);
+  }
+  function broadcastSpec(onlyId?: string) {
+    if (mode !== "multiplayer" || roleRef.current !== "host") return;
+    const ids = onlyId ? [onlyId] : mp.spectatorIds();
+    if (ids.length === 0 || !liveGameRef.current || !syncedRef.current) return; // เกมยังไม่เริ่ม ผู้ชมรอก่อน
+    const masked = maskForSpectator(gameRef.current);
+    const pub = collectPublicCardIds(masked);
+    const names = { host: myNameRef.current, guest: peerNameRef.current };
+    ids.forEach(sid => {
+      const known = specKnownRef.current.get(sid) ?? new Set<string>();
+      const fresh = pub.filter(c => !known.has(c));
+      const cards: { [id: string]: Card } = {};
+      fresh.forEach(c => { const cd = getCard(c); if (cd) cards[c] = { ...cd, image: "" }; });
+      const flags: { [id: string]: Flag } = {};
+      [masked.host.flagId, masked.guest.flagId].forEach(fid => {
+        if (known.has("flag:" + fid)) return;
+        const f = flagOf(fid);
+        if (f) flags[fid] = { ...f, image: "" };
+      });
+      mp.sendTo(sid, { type: "state", state: masked, names, cards, flags });
+      let n = 0;
+      fresh.forEach(c => {
+        known.add(c);
+        const img = getCard(c)?.image;
+        if (img) setTimeout(() => mp.sendTo(sid, { type: "image", imageFor: { id: c, image: img } }), 80 * ++n);
+      });
+      Object.keys(flags).forEach(fid => {
+        known.add("flag:" + fid);
+        const img = flagOf(fid)?.image;
+        if (img) setTimeout(() => mp.sendTo(sid, { type: "image", imageFor: { id: "flag:" + fid, image: img } }), 80 * ++n);
+      });
+      specKnownRef.current.set(sid, known);
+    });
+  }
+  // ผู้ชม: เข้าห้องแบบอ่านอย่างเดียว แล้วขอสถานะเกมจากเจ้าของห้อง
+  function joinSpectate(id: string) {
+    if (!id) { setSpecStatus("error"); return; }
+    setSpecStatus("connecting");
+    mp.joinRoom(id, { spectator: true, name: myNameRef.current })
+      .then(() => { setSpecStatus(s => (s === "live" ? s : "waiting")); mp.send({ type: "requestSync" }); })
+      .catch(() => setSpecStatus("error"));
   }
 
   /* ---------------- Undo: ย้อนการกระทำล่าสุด / กลับไปต้นเทิร์น ---------------- */
@@ -583,6 +658,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   useEffect(() => {
     mp.onMessage = (msg: SyncMessage) => {
       if (msg.type === "image" && msg.imageFor) {
+        if (mode === "multiplayer" && roleRef.current === "host") mp.spectatorIds().forEach(sid => mp.sendTo(sid, msg)); // รูปไม่ใช่ความลับ: ส่งต่อให้ผู้ชม
         const { id, image } = msg.imageFor;
         if (id.startsWith("flag:")) {
           const fid = id.slice(5);
@@ -591,6 +667,22 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           setCardImage(id, image);
         }
         setImgTick(t => t + 1);
+        return;
+      }
+      if (spectating) {
+        if (msg.names) setSpecNames({ host: cleanPlayerName(msg.names.host), guest: cleanPlayerName(msg.names.guest) });
+        if (msg.cards) registerCards(Object.values(msg.cards));
+        if (msg.flags) Object.values(msg.flags).forEach(f => { _remoteFlagCache[f.id] = { ...f, image: _remoteFlagCache[f.id]?.image ?? f.image }; });
+        if (msg.type === "state" && msg.state) {
+          const cur = gameRef.current;
+          if (!specLiveRef.current || (msg.state.rev ?? 0) >= (cur.rev ?? 0)) {
+            specLiveRef.current = true;
+            const clean = sanitizeForSpectate(msg.state);
+            gameRef.current = clean;
+            setGame(clean);
+            setSpecStatus("live");
+          }
+        }
         return;
       }
       if (msg.type === "playmat") { setPeerMat(sanitizePlaymat(msg.playmat)); return; }
@@ -680,6 +772,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     };
     mp.onStatus = (s) => setMpStatus(s);
     mp.onClose = () => {
+      if (spectating) { setSpecStatus("dropped"); return; }
       // เน็ตหลุด / เพื่อนปิดแท็บ: หยุดเล่นชั่วคราว เกมถูกเซฟอัตโนมัติไว้แล้ว — เพื่อนต่อกลับเข้ามาห้องเดิมแล้วเล่นต่อได้
       syncedRef.current = false;
       setSynced(false);
@@ -694,7 +787,17 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         joinRoomWith(resume.roomId);
       }
     }
-    return () => { mp.onClose = null; mp.disconnect(); };
+    // เจ้าของห้อง: มีผู้ชมเข้า/ออก — ผู้ชมใหม่ได้รับสถานะเกมทันที
+    mp.onSpectator = ev => {
+      setSpecCount(ev.count);
+      specKnownRef.current.delete(ev.id);
+      if (ev.type === "join") broadcastSpec(ev.id);
+    };
+    mp.onSpectatorMessage = (sid, m) => {
+      if (m.type === "requestSync") { specKnownRef.current.delete(sid); broadcastSpec(sid); }
+    };
+    if (spectating) joinSpectate(spectateRoom ?? "");
+    return () => { mp.onClose = null; mp.onSpectator = null; mp.onSpectatorMessage = null; window.clearTimeout(specTimer.current); mp.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -738,6 +841,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
   // opts.auto = การกระทำของระบบ (บอท / Draw อัตโนมัติ) — ไม่บันทึกลงประวัติ Undo
   function doAction(fn: (s: GameState) => GameState, opts?: { auto?: boolean }) {
+    if (spectating) return; // ผู้ชมกดอะไรไม่ได้
     if (mode === "multiplayer" && !syncedRef.current) {
       setNotice({ title: "ยังเล่นไม่ได้", msg: "ยังไม่ได้เชื่อมต่อกับเพื่อน กรุณารอให้เพื่อนเข้าห้องหรือกดปุ่ม 'ซิงค์'" });
       return;
@@ -963,10 +1067,11 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
   /* ---------------- เซฟเกมอัตโนมัติ ---------------- */
   // บันทึกทุกครั้งที่สถานะเปลี่ยน (หลังเริ่มเกมจริง ๆ) — ปิดแท็บ/เน็ตหลุด/รีเฟรช แล้วกด "เล่นต่อ" ที่หน้าแรกได้
-  const inProgress = started && !game.winner && !initialState;
+  const noSave = !!initialState || spectating; // ดูตัวอย่าง/ผู้ชม: ไม่เซฟเกม ไม่ทับเซฟจริง
+  const inProgress = started && !game.winner && !noSave;
   function persistNow() {
     const g = gameRef.current;
-    if (initialState || !g.mulligan?.host || !g.mulligan?.guest || g.winner) return;
+    if (noSave || !g.mulligan?.host || !g.mulligan?.guest || g.winner) return;
     saveGame(buildSave({
       mode, role: roleRef.current, roomId: mode === "multiplayer" ? roomIdRef.current : "",
       hostDeck, guestDeckId: mode === "bot" ? guestDeckId : undefined, rules: g.rules ?? rules, state: g,
@@ -976,7 +1081,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   persistRef.current = persistNow;
   roomIdRef.current = roomId;
   useEffect(() => {
-    if (initialState) return;
+    if (noSave) return;
     if (game.winner) { clearSavedGame(); return; }
     if (!started) return;
     const t = window.setTimeout(() => persistRef.current(), 300);
@@ -2605,6 +2710,19 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   }
 
   /* ---------------- Winner ---------------- */
+  if (game.winner && spectating) {
+    const wn = specNames?.[game.winner] || (game.winner === "host" ? "ผู้เล่น 1 (เจ้าของห้อง)" : "ผู้เล่น 2");
+    return (
+      <div className="min-h-screen arena-bg flex items-center justify-center text-white relative overflow-hidden">
+        <div className="text-center relative">
+          <Crown size={84} className="mx-auto mb-4 crown-float" style={{ color: "#fbbf24", filter: "drop-shadow(0 0 22px #fbbf24)" }} />
+          <h2 className="result-in font-display text-5xl font-extrabold mb-3" style={{ color: "#fbbf24" }}>{wn} ชนะ!</h2>
+          <p className="text-slate-300 mb-4">{game.log[game.log.length - 1]}</p>
+          <button onClick={onExit} className="px-8 py-3 bg-cyan-600 hover:bg-cyan-500 rounded-xl transition font-bold">ออกจากห้อง</button>
+        </div>
+      </div>
+    );
+  }
   if (game.winner) {
     const myWin = game.winner === mySide;
     const col = myWin ? "#22d3ee" : "#f43f5e";
@@ -2664,14 +2782,20 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             {mode === "multiplayer" && !connected && (
               <button onClick={() => setShowRoomDialog(true)} className="btn btn-primary !py-1.5 !px-3 !text-xs"><Users size={14} /> เชื่อมต่อเพื่อน</button>
             )}
+            {spectating && (<>
+              <span className="chip !text-sky-300 !border-sky-500/40" title="คุณกำลังดูเกมของเพื่อนแบบอ่านอย่างเดียว">👁 ผู้ชม · ห้อง {spectateRoom}</span>
+              <button onClick={() => setSpecView(v => (v === "host" ? "guest" : "host"))} title="สลับมุมมอง (ดูจากฝั่งของอีกคน)" className="btn !py-1.5 !px-2.5 !text-xs"><RefreshCw size={14} /> สลับมุมมอง</button>
+              <button onClick={() => { specLiveRef.current = false; mp.send({ type: "requestSync" }); }} title="ขอข้อมูลเกมล่าสุดใหม่" className="btn !py-1.5 !px-2.5 !text-xs">ซิงค์</button>
+            </>)}
+            {mode === "multiplayer" && connected && specCount > 0 && <span className="chip !text-sky-300 !border-sky-500/40" title="มีเพื่อนกำลังดูเกมนี้ (Spectate) ด้วยรหัสห้องเดียวกัน">👁 {specCount}</span>}
             {mode === "multiplayer" && connected && (<>
               <span className="chip !text-emerald-300 !border-emerald-500/40">● ห้อง {roomId}</span>
               <button onClick={requestSync} title="ซิงค์เกมกับเพื่อนใหม่" className="btn !py-1.5 !px-2.5 !text-xs"><RefreshCw size={14} /></button>
             </>)}
-            <button onClick={() => askUndo("last")} disabled={histN === 0 || !!game.winner} title="ย้อนการกระทำล่าสุด (Ctrl+Z) — ย้อนได้ทั้งของเราและของเพื่อน" className="btn !py-1.5 !px-2.5 !text-xs disabled:opacity-40 disabled:cursor-not-allowed">↩ ย้อน{histN > 0 ? ` (${histN})` : ""}</button>
-          <button onClick={() => askUndo("turn")} disabled={histN === 0 || !!game.winner} title="กลับไปต้นเทิร์นนี้ (ล้างทุกการกระทำในเทิร์นนี้)" className="btn !py-1.5 !px-2.5 !text-xs disabled:opacity-40 disabled:cursor-not-allowed">⏮ ต้นเทิร์น</button>
+            {!spectating && <button onClick={() => askUndo("last")} disabled={histN === 0 || !!game.winner} title="ย้อนการกระทำล่าสุด (Ctrl+Z) — ย้อนได้ทั้งของเราและของเพื่อน" className="btn !py-1.5 !px-2.5 !text-xs disabled:opacity-40 disabled:cursor-not-allowed">↩ ย้อน{histN > 0 ? ` (${histN})` : ""}</button>}
+          {!spectating && <button onClick={() => askUndo("turn")} disabled={histN === 0 || !!game.winner} title="กลับไปต้นเทิร์นนี้ (ล้างทุกการกระทำในเทิร์นนี้)" className="btn !py-1.5 !px-2.5 !text-xs disabled:opacity-40 disabled:cursor-not-allowed">⏮ ต้นเทิร์น</button>}
           <button onClick={() => setInspectMode(v => !v)} title="โหมดดูการ์ด: คลิกการ์ดใบไหนก็ได้เพื่อดูความสามารถ (หรือคลิกขวา/ดับเบิลคลิก)" className={`btn !py-1.5 !px-2.5 !text-xs ${inspectMode ? "btn-primary" : ""}`}><Eye size={14} /> <span className="hidden md:inline">ดูการ์ด</span></button>
-            <button onClick={() => setSandbox(v => !v)} title="Sandbox: เครื่องมือแก้เกมด้วยมือ" className={`btn !py-1.5 !px-2.5 !text-xs ${sandbox ? "!bg-fuchsia-700 !border-fuchsia-400/60" : ""}`}><Wrench size={14} /> <span className="hidden md:inline">Sandbox</span></button>
+            {!spectating && <button onClick={() => setSandbox(v => !v)} title="Sandbox: เครื่องมือแก้เกมด้วยมือ" className={`btn !py-1.5 !px-2.5 !text-xs ${sandbox ? "!bg-fuchsia-700 !border-fuchsia-400/60" : ""}`}><Wrench size={14} /> <span className="hidden md:inline">Sandbox</span></button>}
             <CustomizeControl />
             <AudioControl variant="inline" />
           </div>
@@ -2703,10 +2827,21 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         )}
         {mode === "multiplayer" && mpStatus && <div className="text-center text-xs text-slate-500">{mpStatus}</div>}
 
+        {spectating && specStatus !== "live" && (
+          <div className="text-center text-sm text-amber-300 bg-amber-900/20 border border-amber-700 rounded-lg py-2 px-3 w-full flex items-center justify-center gap-3 flex-wrap" style={{ maxWidth: "var(--mw)" }}>
+            <span>
+              {specStatus === "connecting" ? `กำลังเข้าห้อง ${spectateRoom} ...`
+                : specStatus === "waiting" ? "เข้าห้องแล้ว รอเจ้าของห้องส่งข้อมูลเกม (ถ้าเกมยังไม่เริ่ม จะเห็นเมื่อเริ่มเล่น)"
+                : specStatus === "dropped" ? "การเชื่อมต่อหลุด"
+                : `เข้าห้อง ${spectateRoom} ไม่ได้ — ตรวจรหัสห้อง และเจ้าของห้องต้องเปิดห้องค้างไว้`}
+            </span>
+            {(specStatus === "dropped" || specStatus === "error") && <button onClick={() => joinSpectate(spectateRoom ?? "")} className="btn btn-primary !py-1 !px-3 !text-xs"><RefreshCw size={12} /> เชื่อมต่อใหม่</button>}
+          </div>
+        )}
         {renderHand(false)}
         {renderMat(oppSide, false)}
         {renderPhaseStrip()}
-        {renderMat(mySide, true)}
+        {renderMat(mySide, !spectating)}
         {renderHandBar()}
         {renderHand(true)}
       </div>

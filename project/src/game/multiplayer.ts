@@ -11,6 +11,37 @@ export class MultiplayerManager {
   onStatus: StatusHandler | null = null;
   onClose: (() => void) | null = null; // การเชื่อมต่อกับเพื่อนหลุด (เน็ตหลุด / เพื่อนปิดแท็บ)
   roomId: string = "";
+  // ผู้ชม (Spectate): ต่อเข้าห้องเดียวกับผู้เล่นแบบอ่านอย่างเดียว เจ้าของห้องเป็นคนส่งสถานะเกม (ที่ซ่อนมือ/เด็คแล้ว) ให้
+  spectators = new Map<string, DataConnection>();
+  onSpectator: ((ev: { type: "join" | "leave"; id: string; count: number }) => void) | null = null;
+  onSpectatorMessage: ((id: string, msg: SyncMessage) => void) | null = null;
+  static MAX_SPECTATORS = 8;
+
+  spectatorIds(): string[] { return [...this.spectators.keys()]; }
+  sendTo(id: string, msg: SyncMessage) {
+    const c = this.spectators.get(id);
+    if (c && c.open) c.send(JSON.stringify(msg));
+  }
+  private addSpectator(conn: DataConnection) {
+    const register = () => {
+      if (this.spectators.size >= MultiplayerManager.MAX_SPECTATORS) { conn.close(); return; }
+      this.spectators.set(conn.peer, conn);
+      conn.on("data", (data) => {
+        try {
+          const msg = typeof data === "string" ? JSON.parse(data) : data as SyncMessage;
+          this.onSpectatorMessage?.(conn.peer, msg);
+        } catch { /* ignore malformed */ }
+      });
+      this.onSpectator?.({ type: "join", id: conn.peer, count: this.spectators.size });
+    };
+    conn.on("close", () => {
+      if (this.spectators.get(conn.peer) === conn) {
+        this.spectators.delete(conn.peer);
+        this.onSpectator?.({ type: "leave", id: conn.peer, count: this.spectators.size });
+      }
+    });
+    if (conn.open) register(); else conn.on("open", register);
+  }
 
   generateRoomId(): string {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -45,6 +76,8 @@ export class MultiplayerManager {
     return new Promise((resolve, reject) => {
       if (this.peer) { try { this.peer.destroy(); } catch { /* ignore */ } this.peer = null; }
       this.conn = null;
+      this.spectators.forEach(c => { try { c.close(); } catch { /* ignore */ } });
+      this.spectators.clear();
       this.roomId = roomId;
       this.peer = new Peer(`cbf-${roomId}`, { debug: 1 });
 
@@ -54,6 +87,7 @@ export class MultiplayerManager {
       });
 
       this.peer.on("connection", (conn) => {
+        if ((conn.metadata as { role?: string } | undefined)?.role === "spectator") { this.addSpectator(conn); return; }
         if (this.conn && this.conn.open) { conn.close(); return; } // ห้องเต็ม (ถ้าสายเก่าหลุดแล้ว เพื่อนต่อกลับเข้ามาใหม่ได้)
         this.conn = conn;
         this.setupConnection();
@@ -71,17 +105,17 @@ export class MultiplayerManager {
     });
   }
 
-  joinRoom(roomId: string): Promise<void> {
+  joinRoom(roomId: string, opts?: { spectator?: boolean; name?: string }): Promise<void> {
     return new Promise((resolve, reject) => {
       if (this.peer) { try { this.peer.destroy(); } catch { /* ignore */ } this.peer = null; }
       this.conn = null;
       this.roomId = roomId;
-      const tempId = `cbf-${roomId}-guest-${Math.random().toString(36).slice(2, 8)}`;
+      const tempId = `cbf-${roomId}-${opts?.spectator ? "spec" : "guest"}-${Math.random().toString(36).slice(2, 8)}`;
       this.peer = new Peer(tempId, { debug: 1 });
 
       this.peer.on("open", () => {
         this.setStatus("กำลังเชื่อมต่อห้อง " + roomId + "...");
-        this.conn = this.peer!.connect(`cbf-${roomId}`, { reliable: true });
+        this.conn = this.peer!.connect(`cbf-${roomId}`, { reliable: true, metadata: opts?.spectator ? { role: "spectator", name: opts.name ?? "" } : undefined });
 
         this.conn.on("open", () => {
           this.setupConnection();
@@ -127,6 +161,8 @@ export class MultiplayerManager {
   }
 
   disconnect() {
+    this.spectators.forEach(c => { try { c.close(); } catch { /* ignore */ } });
+    this.spectators.clear();
     if (this.conn) { this.conn.close(); this.conn = null; }
     if (this.peer) { this.peer.destroy(); this.peer = null; }
     this.roomId = "";

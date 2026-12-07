@@ -1523,6 +1523,39 @@ export function impactCall(state: GameState, side: Side, handIndex: number, posi
 }
 
 // การ์ดที่มีคีย์เวิร์ด Set (แบบ engine, ป้าย kw เก่า, หรือคีย์เวิร์ดกำหนดเองชื่อ "Set")
+// ซ่อนข้อมูลลับก่อนส่งให้ผู้ชม: มือ/เด็ค/เกจ/การ์ด Set ที่คว่ำ (เหลือแค่จำนวน) และตัวเลือกที่ค้างอยู่ซึ่งเผยเด็ค
+export function maskForSpectator(state: GameState): GameState {
+  const g = structuredClone(state);
+  (["host", "guest"] as Side[]).forEach(sd => {
+    const p = g[sd];
+    p.hand = p.hand.map(() => "?");
+    p.deck = p.deck.map(() => "?");
+    p.gaugePile = p.gaugePile.map(() => "?");
+    p.setZone = p.setZone.map(id => { const c = getCard(id); return c && hasSetKeyword(c) ? id : "?"; });
+    p.soulCallOffers = undefined;
+  });
+  g.pendingLook = null;
+  g.pendingSoul = null;
+  g.pendingZoneCall = null;
+  g.pendingTarget = null;
+  g.pendingFreeCall = null;
+  return g;
+}
+
+// รหัสการ์ดที่เห็นได้จากสถานะ (ไว้ส่งข้อมูลการ์ด/รูปให้ผู้ชมเฉพาะใบที่เห็นได้)
+export function collectPublicCardIds(g: GameState): string[] {
+  const out = new Set<string>();
+  const walk = (v: unknown) => {
+    if (typeof v === "string") { if (v !== "?" && _cardCache[v]) out.add(v); return; }
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (v && typeof v === "object") Object.values(v as Record<string, unknown>).forEach(walk);
+  };
+  walk(g.host);
+  walk(g.guest);
+  walk(g.fx);
+  return [...out];
+}
+
 export function hasSetKeyword(card: Card): boolean {
   return (card.autoSkills ?? []).some(s => s.name === "Set" || s.effects.some(e => e.type === "set" || (e.type === "kw" && e.name === "Set")));
 }

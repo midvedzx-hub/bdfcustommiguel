@@ -9,6 +9,7 @@ import { AudioControl } from "@/components/AudioControl";
 import { LifeCounter } from "@/components/LifeCounter";
 import { LifeRoom } from "@/components/LifeRoom";
 import { TeamRandomizer } from "@/components/TeamRandomizer";
+import { SpectateJoin } from "@/components/SpectateJoin";
 import { startBgm } from "@/game/bgm";
 import type { Card, Deck, RuleSet, GameState } from "@/types";
 import { buildTestScene } from "@/game/testScene";
@@ -17,11 +18,12 @@ import { requestPersistentStorage } from "@/storage";
 import { loadSavedGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 import { DEFAULT_RULES } from "@/types";
 
-type Screen = "lobby" | "flag" | "card" | "deck" | "play" | "battle" | "life" | "liferoom" | "team";
+type Screen = "lobby" | "flag" | "card" | "deck" | "play" | "battle" | "life" | "liferoom" | "team" | "spectate";
 
 function AppInner() {
   const [screen, setScreen] = useState<Screen>("lobby");
-  const [battleMode, setBattleMode] = useState<"bot" | "multiplayer">("bot");
+  const [battleMode, setBattleMode] = useState<"bot" | "multiplayer" | "spectate">("bot");
+  const [spectateRoom, setSpectateRoom] = useState("");
   const [battleDeck, setBattleDeck] = useState<Deck | null>(null);
   const [battleRules, setBattleRules] = useState<RuleSet>(DEFAULT_RULES);
   const [resume, setResume] = useState<SavedGame | undefined>(undefined);
@@ -73,6 +75,7 @@ function AppInner() {
     return (
       <BattleArena
         mode={battleMode}
+        spectateRoom={battleMode === "spectate" ? spectateRoom : undefined}
         hostDeck={battleDeck}
         rules={battleRules}
         resume={resume}
@@ -107,6 +110,21 @@ function AppInner() {
   if (screen === "life") return <LifeCounter onExit={() => setScreen("lobby")} onOnline={() => setScreen("liferoom")} />;
   if (screen === "liferoom") return <LifeRoom onExit={() => setScreen("life")} />;
   if (screen === "team") return <TeamRandomizer onExit={() => setScreen("lobby")} />;
+  if (screen === "spectate") {
+    return (
+      <SpectateJoin
+        onBack={() => setScreen("lobby")}
+        onJoin={room => {
+          setResume(undefined);
+          setSpectateRoom(room);
+          setBattleRules(DEFAULT_RULES);
+          setBattleMode("spectate");
+          setBattleDeck({ id: "spectate", name: "ผู้ชม", flagId: "", cardIds: [], buddyId: null, buddyIds: [] });
+          setScreen("battle");
+        }}
+      />
+    );
+  }
   if (screen === "flag") return <FlagMaker onBack={() => setScreen("lobby")} />;
   if (screen === "card") return <CardStudio onBack={() => { setCardDraft(null); setScreen("lobby"); }} startEditing={cardDraft ?? undefined} onTestCard={startCardTest} />;
   if (screen === "deck") return <DeckBuilder onBack={() => setScreen("lobby")} />;
@@ -119,6 +137,7 @@ function AppInner() {
       onPlay={() => setScreen("play")}
       onLifeCounter={() => setScreen("life")}
       onTeamRandom={() => setScreen("team")}
+      onSpectate={() => setScreen("spectate")}
       saved={saved}
       onResume={startResume}
       onDiscardSave={discardSave}

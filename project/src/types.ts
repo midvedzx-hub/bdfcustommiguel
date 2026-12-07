@@ -520,6 +520,7 @@ export interface SyncMessage {
   playmat?: { preset: string; image?: string; dim: number }; // ธีมสนามของผู้ส่ง (ตกแต่ง) ให้อีกฝั่งเห็น
   name?: string;                  // ชื่อผู้เล่นของผู้ส่ง (แนบไปกับ hello / state ตอนจับคู่)
   imageFor?: { id: string; image: string };
+  names?: { host: string; guest: string }; // state (ส่งให้ผู้ชม): ชื่อผู้เล่นสองฝั่ง
   ids?: string[];
   state?: GameState;
   action?: string;

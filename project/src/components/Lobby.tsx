@@ -1,4 +1,4 @@
-import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, ChevronRight, Sparkles, HeartPulse, Dices } from "lucide-react";
+import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, ChevronRight, Sparkles, HeartPulse, Dices, Eye } from "lucide-react";
 import { getFlags, getCards, getDecks, importAll, backupAll } from "@/storage";
 import { ResumePanel, BackupBanner, BackupStatusLine } from "@/components/SaveBackupPanels";
 import type { SavedGame } from "@/game/savegame";
@@ -14,12 +14,13 @@ interface Props {
   onPlay: () => void;
   onLifeCounter?: () => void;
   onTeamRandom?: () => void;
+  onSpectate?: () => void;
   saved?: SavedGame | null;
   onResume?: () => void;
   onDiscardSave?: () => void;
 }
 
-export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLifeCounter, onTeamRandom, saved, onResume, onDiscardSave }: Props) {
+export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLifeCounter, onTeamRandom, onSpectate, saved, onResume, onDiscardSave }: Props) {
   const [, bump] = useState(0);
   useEffect(() => {
     const f = () => bump(n => n + 1); // ซิงก์จากคลาวด์เสร็จ → นับจำนวนใหม่
@@ -60,6 +61,7 @@ export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLife
     { title: "Deck Builder", desc: "จัดเด็ค เลือก Flag และ Buddy ประจำเด็ค", icon: BookOpen, color: "#fbbf24", onClick: onDeckBuilder, count: decks.length, label: "เด็ค" },
     { title: "เข้าสนามแข่ง", desc: "เล่นกับบอท หรือสร้างห้องเล่นออนไลน์กับเพื่อน", icon: Swords, color: "#fb7185", onClick: onPlay, count: -1, label: "" },
     ...(onLifeCounter ? [{ title: "Life Counter", desc: "นับ Life เต็มจอ แตะซ้าย/ขวาเพื่อลด/เพิ่ม ไว้เล่นจริงกับเพื่อน (1–2 คน)", icon: HeartPulse, color: "#5eead4", onClick: onLifeCounter, count: -1, label: "" }] : []),
+    ...(onSpectate ? [{ title: "ดูเพื่อนเล่น", desc: "ใส่รหัสห้องของเพื่อนเพื่อดูเกมสด ๆ แบบอ่านอย่างเดียว (ไม่เห็นมือ/เด็ค) — ห้องละไม่เกิน 8 คน", icon: Eye, color: "#38bdf8", onClick: onSpectate, count: -1, label: "" }] : []),
     ...(onTeamRandom ? [{ title: "สุ่มทีม / สุ่มฝั่ง", desc: "แบ่งทีม สุ่มผู้เล่นตัวแทน และสุ่มว่าใครเริ่มก่อน/ฝั่งไหน — แทนการโอน้อยออกตอนเล่นจริง", icon: Dices, color: "#c084fc", onClick: onTeamRandom, count: -1, label: "" }] : []),
   ];
 
