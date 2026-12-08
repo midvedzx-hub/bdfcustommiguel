@@ -1,0 +1,134 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { RotateCw, ZoomIn, ZoomOut, Check, X, Move, RefreshCcw } from "lucide-react";
+
+interface Props {
+  src: string;                 // รูปต้นฉบับ (data URL)
+  aspect: number;              // อัตราส่วนกรอบ กว้าง/สูง เช่น 63/88 = การ์ดแนวตั้ง
+  title?: string;
+  outLong?: number;            // ความยาวด้านยาวของรูปที่บันทึก (px)
+  quality?: number;
+  onDone: (dataUrl: string) => void;
+  onCancel: () => void;
+}
+
+// หน้าต่างปรับรูปแบบ Discord: ลากรูปเพื่อเลือกตำแหน่ง · เลื่อนแถบ/ล้อเมาส์เพื่อซูม · หมุน 90° — กรอบคือส่วนที่จะถูกใช้เป็นรูปการ์ด
+export function ImageCropDialog({ src, aspect, title = "ปรับรูป", outLong = 560, quality = 0.86, onDone, onCancel }: Props) {
+  const VW = 360, VH = 420, PAD = 24;
+  const { FW, FH } = useMemo(() => {
+    const maxW = VW - PAD * 2, maxH = VH - PAD * 2;
+    let fw = maxW, fh = fw / aspect;
+    if (fh > maxH) { fh = maxH; fw = fh * aspect; }
+    return { FW: Math.round(fw), FH: Math.round(fh) };
+  }, [aspect]);
+
+  const imgRef = useRef<HTMLImageElement | null>(null);
+  const [nat, setNat] = useState<{ w: number; h: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [rot, setRot] = useState(0);            // 0..3 (x90°)
+  const [zoom, setZoom] = useState(1);          // 1 = พอดีกรอบ (cover)
+  const [off, setOff] = useState({ x: 0, y: 0 }); // ระยะเลื่อนของจุดกึ่งกลางรูปจากกึ่งกลางกรอบ (px หน้าจอ)
+  const drag = useRef<{ px: number; py: number; ox: number; oy: number } | null>(null);
+
+  useEffect(() => {
+    const im = new Image();
+    im.onload = () => { imgRef.current = im; setNat({ w: im.naturalWidth, h: im.naturalHeight }); };
+    im.onerror = () => setFailed(true);
+    im.src = src;
+  }, [src]);
+
+  const dims = nat ? (rot % 2 ? { rw: nat.h, rh: nat.w } : { rw: nat.w, rh: nat.h }) : { rw: 1, rh: 1 };
+  const base = Math.max(FW / dims.rw, FH / dims.rh);
+  const s = base * zoom;
+  const clamp = (o: { x: number; y: number }, z = zoom) => {
+    const sc = base * z;
+    const mx = Math.max(0, (dims.rw * sc - FW) / 2), my = Math.max(0, (dims.rh * sc - FH) / 2);
+    return { x: Math.min(mx, Math.max(-mx, o.x)), y: Math.min(my, Math.max(-my, o.y)) };
+  };
+  const setZoomClamped = (z: number) => {
+    const nz = Math.min(5, Math.max(1, z));
+    setZoom(nz);
+    setOff(o => clamp(o, nz));
+  };
+  const rotate = () => { setRot(r => (r + 1) % 4); setOff({ x: 0, y: 0 }); setZoom(1); };
+  const reset = () => { setRot(0); setOff({ x: 0, y: 0 }); setZoom(1); };
+
+  function apply() {
+    const im = imgRef.current;
+    if (!im || !nat) return;
+    const k = aspect >= 1 ? outLong / FW : outLong / FH;
+    const OW = Math.max(1, Math.round(FW * k)), OH = Math.max(1, Math.round(FH * k));
+    const c = document.createElement("canvas");
+    c.width = OW; c.height = OH;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, OW, OH);
+    ctx.imageSmoothingQuality = "high";
+    ctx.translate(OW / 2 + off.x * k, OH / 2 + off.y * k);
+    ctx.rotate((rot * Math.PI) / 2);
+    ctx.scale(s * k, s * k);
+    ctx.drawImage(im, -nat.w / 2, -nat.h / 2);
+    onDone(c.toDataURL("image/jpeg", quality));
+  }
+
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") onCancel(); };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onCancel]);
+
+  return (
+    <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-3" onClick={onCancel}>
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl w-full max-w-[420px] overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-800">
+          <h3 className="font-display font-bold text-lg">{title}</h3>
+          <button onClick={onCancel} className="text-slate-400 hover:text-white p-1" title="ปิด (Esc)"><X size={20} /></button>
+        </div>
+
+        <div className="px-4 pt-4">
+          <div
+            className="relative mx-auto rounded-xl overflow-hidden bg-slate-950 touch-none select-none"
+            style={{ width: VW, maxWidth: "100%", height: VH, cursor: drag.current ? "grabbing" : "grab" }}
+            onPointerDown={e => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); drag.current = { px: e.clientX, py: e.clientY, ox: off.x, oy: off.y }; }}
+            onPointerMove={e => { const d = drag.current; if (d) setOff(clamp({ x: d.ox + e.clientX - d.px, y: d.oy + e.clientY - d.py })); }}
+            onPointerUp={() => { drag.current = null; }}
+            onPointerCancel={() => { drag.current = null; }}
+            onWheel={e => setZoomClamped(zoom * Math.exp(-e.deltaY * 0.0015))}
+          >
+            {failed && <div className="absolute inset-0 flex items-center justify-center text-rose-300 text-sm">เปิดรูปนี้ไม่ได้</div>}
+            {nat && (
+              <img
+                src={src} alt="" draggable={false}
+                style={{
+                  position: "absolute", left: "50%", top: "50%", width: nat.w, height: nat.h, maxWidth: "none",
+                  transform: `translate(-50%, -50%) translate(${off.x}px, ${off.y}px) rotate(${rot * 90}deg) scale(${s})`,
+                  transformOrigin: "center", pointerEvents: "none",
+                }}
+              />
+            )}
+            {/* กรอบที่จะถูกใช้ + พื้นที่นอกกรอบมืดลง */}
+            <div className="absolute pointer-events-none rounded-md"
+              style={{ left: "50%", top: "50%", width: FW, height: FH, transform: "translate(-50%, -50%)", border: "2px solid #fff", boxShadow: "0 0 0 9999px rgba(2,6,23,.62)" }}>
+              <div className="absolute inset-0" style={{ backgroundImage: "linear-gradient(rgba(255,255,255,.22) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.22) 1px, transparent 1px)", backgroundSize: `${FW / 3}px ${FH / 3}px` }} />
+            </div>
+            <div className="absolute left-2 bottom-2 text-[11px] text-white/80 bg-black/50 rounded px-2 py-0.5 pointer-events-none flex items-center gap-1"><Move size={11} /> ลากเพื่อเลื่อนรูป</div>
+          </div>
+        </div>
+
+        <div className="px-5 pt-4 pb-2 flex items-center gap-3">
+          <button onClick={() => setZoomClamped(zoom - 0.2)} className="text-slate-400 hover:text-white" title="ซูมออก"><ZoomOut size={18} /></button>
+          <input type="range" min={1} max={5} step={0.01} value={zoom} onChange={e => setZoomClamped(parseFloat(e.target.value))} className="flex-1 accent-cyan-400" />
+          <button onClick={() => setZoomClamped(zoom + 0.2)} className="text-slate-400 hover:text-white" title="ซูมเข้า"><ZoomIn size={18} /></button>
+          <button onClick={rotate} className="text-slate-300 hover:text-white ml-1" title="หมุน 90°"><RotateCw size={19} /></button>
+          <button onClick={reset} className="text-slate-300 hover:text-white" title="รีเซ็ต"><RefreshCcw size={17} /></button>
+        </div>
+        <p className="px-5 pb-3 text-[11px] text-slate-500">ส่วนที่อยู่ในกรอบสว่างคือรูปที่จะใช้ · เลื่อนแถบหรือหมุนล้อเมาส์เพื่อซูม</p>
+
+        <div className="flex gap-2 px-5 pb-5">
+          <button onClick={onCancel} className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ยกเลิก</button>
+          <button onClick={apply} disabled={!nat} className="flex-1 py-2.5 bg-cyan-600 hover:bg-cyan-500 disabled:opacity-40 rounded-xl font-bold flex items-center justify-center gap-1.5"><Check size={17} /> ใช้รูปนี้</button>
+        </div>
+      </div>
+    </div>
+  );
+}

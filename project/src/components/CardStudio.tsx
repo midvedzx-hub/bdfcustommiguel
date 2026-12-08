@@ -293,7 +293,7 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
                 <CardView card={editing} flag={flag} size="xl" />
               </div>
               <p className="text-xs text-slate-500 text-center">ตัวอย่างการ์ด (อัปเดตสด) — ข้อความสกิลถูกสร้างให้อัตโนมัติ</p>
-              <ImageUpload image={editing.image} onChange={img => setEditing({ ...editing, image: img })} className="w-full h-32" rounded="rounded-xl" placeholder="อัปโหลดรูปการ์ด" />
+              <ImageUpload image={editing.image} onChange={img => setEditing({ ...editing, image: img })} className={editing.type === "Impact" ? "w-56 aspect-[88/63] mx-auto" : "h-48 aspect-[63/88] mx-auto"} rounded="rounded-xl" placeholder="อัปโหลดรูปการ์ด" aspect={editing.type === "Impact" ? 88 / 63 : 63 / 88} cropTitle={`ปรับรูปการ์ด (${editing.type === "Impact" ? "แนวนอน" : "แนวตั้ง"}) — เลือกส่วนที่จะใช้`} />
             </div>
 
             <div className="space-y-4">

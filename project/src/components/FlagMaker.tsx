@@ -88,7 +88,7 @@ export function FlagMaker({ onBack }: { onBack: () => void }) {
 
           <div className="grid md:grid-cols-[200px_1fr] gap-6">
             <div>
-              <ImageUpload image={editing.image} onChange={img => setEditing({ ...editing, image: img })} className="w-48 h-48 mx-auto" rounded="rounded-xl" placeholder="อัปโหลดสัญลักษณ์" />
+              <ImageUpload image={editing.image} onChange={img => setEditing({ ...editing, image: img })} className="w-48 h-48 mx-auto" rounded="rounded-xl" placeholder="อัปโหลดสัญลักษณ์" aspect={1} cropTitle="ปรับรูปสัญลักษณ์ Flag" />
               <div className="mt-4">
                 <label className="text-sm text-slate-400">สีธีม Flag</label>
                 <input type="color" value={editing.color} onChange={e => setEditing({ ...editing, color: e.target.value })} className="w-full h-10 mt-1 rounded cursor-pointer bg-slate-800" />

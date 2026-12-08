@@ -1,6 +1,7 @@
-import { useRef, type ReactNode } from "react";
-import { Upload, X } from "lucide-react";
-import { prepareImage, AnimatedImageError, MAX_ANIM_BYTES } from "@/storage";
+import { useRef, useState, type ReactNode } from "react";
+import { Upload, X, Crop } from "lucide-react";
+import { prepareImage, AnimatedImageError, MAX_ANIM_BYTES, isAnimatedImage, fileToBase64 } from "@/storage";
+import { ImageCropDialog } from "@/components/ImageCropDialog";
 
 interface Props {
   image: string;
@@ -9,10 +10,14 @@ interface Props {
   rounded?: string;
   placeholder?: string;
   children?: ReactNode;
+  aspect?: number;      // กว้าง/สูง ของกรอบรูปที่ใช้จริง — ถ้าใส่ จะเปิดหน้าต่างปรับตำแหน่ง/ซูม/หมุนรูปให้ก่อนบันทึก (รูป GIF/เคลื่อนไหวใช้ต้นฉบับ ไม่ครอป)
+  cropTitle?: string;
 }
 
-export function ImageUpload({ image, onChange, className = "", rounded = "rounded-lg", placeholder = "อัปโหลดรูป", children }: Props) {
+export function ImageUpload({ image, onChange, className = "", rounded = "rounded-lg", placeholder = "อัปโหลดรูป", children, aspect, cropTitle }: Props) {
   const ref = useRef<HTMLInputElement>(null);
+  const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const canRecrop = !!aspect && /^data:image\/jpe?g/.test(image); // รูปนิ่งที่ย่อเป็น JPEG แล้วเท่านั้น (รูปเคลื่อนไหวเก็บเป็นไฟล์เดิม ไม่ครอป)
 
   return (
     <div className={`relative group ${className}`}>
@@ -21,6 +26,15 @@ export function ImageUpload({ image, onChange, className = "", rounded = "rounde
           <img src={image} alt="" className={`w-full h-full object-cover ${rounded}`} />
           {/^data:image\/gif/.test(image) && (
             <span className="absolute left-1 top-1 bg-fuchsia-600/90 text-white text-[10px] font-bold px-1.5 rounded pointer-events-none" title="รูปเคลื่อนไหว (GIF)">GIF</span>
+          )}
+          {canRecrop && (
+            <button
+              onClick={(e) => { e.stopPropagation(); setCropSrc(image); }}
+              title="ปรับตำแหน่ง / ซูม / หมุนรูป"
+              className="absolute top-1 left-1 bg-cyan-600/90 hover:bg-cyan-500 text-white p-1 rounded-full opacity-0 group-hover:opacity-100 transition"
+            >
+              <Crop size={12} />
+            </button>
           )}
           <button
             onClick={(e) => { e.stopPropagation(); onChange(""); }}
@@ -48,6 +62,12 @@ export function ImageUpload({ image, onChange, className = "", rounded = "rounde
           const file = e.target.files?.[0];
           if (file) {
             try {
+              // มีกรอบกำหนด + เป็นรูปนิ่ง: เปิดหน้าต่างให้เลือกตำแหน่ง/ซูม/หมุนก่อน (GIF/รูปเคลื่อนไหวข้ามขั้นนี้ ใช้ต้นฉบับ)
+              if (aspect && !isAnimatedImage(new Uint8Array(await file.arrayBuffer()))) {
+                setCropSrc(await fileToBase64(file));
+                e.target.value = "";
+                return;
+              }
               const r = await prepareImage(file);
               onChange(r.data);
             } catch (err) {
@@ -67,6 +87,15 @@ export function ImageUpload({ image, onChange, className = "", rounded = "rounde
           e.target.value = "";
         }}
       />
+      {cropSrc && aspect && (
+        <ImageCropDialog
+          src={cropSrc}
+          aspect={aspect}
+          title={cropTitle ?? "ปรับรูป — เลือกส่วนที่จะใช้"}
+          onCancel={() => setCropSrc(null)}
+          onDone={d => { setCropSrc(null); onChange(d); }}
+        />
+      )}
     </div>
   );
 }
