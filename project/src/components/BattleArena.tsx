@@ -106,17 +106,31 @@ function stripFlags(flag?: Flag): { [id: string]: Flag } {
   return flag ? { [flag.id]: { ...flag, image: "" } } : {};
 }
 
+// รูปที่ใหญ่มาก (เช่น GIF หลาย MB) ส่งให้เพื่อนทั้งไฟล์จะช้าและค้าง — ส่งเป็นภาพนิ่งเฟรมแรกที่ย่อแล้วแทน (ของเรายังเคลื่อนไหวตามปกติ)
+const WIRE_IMG_MAX_CHARS = 1_500_000;
+async function wireImage(image: string): Promise<string> {
+  if (image.length <= WIRE_IMG_MAX_CHARS) return image;
+  const small = await shrinkDataUrl(image, 640, 0.8);
+  return small || "";
+}
+
 function sendImages(deck: Deck, cards: Card[], flag?: Flag) {
-  const queue: SyncMessage[] = [];
-  if (flag?.image) queue.push({ type: "image", imageFor: { id: "flag:" + flag.id, image: flag.image } });
+  const queue: { id: string; image: string }[] = [];
+  if (flag?.image) queue.push({ id: "flag:" + flag.id, image: flag.image });
   const seen = new Set<string>();
   [...deck.cardIds, ...deckBuddies(deck)].forEach(id => {
     if (seen.has(id)) return;
     seen.add(id);
     const c = cards.find(x => x.id === id);
-    if (c?.image) queue.push({ type: "image", imageFor: { id, image: c.image } });
+    if (c?.image) queue.push({ id, image: c.image });
   });
-  queue.forEach((m, i) => setTimeout(() => mp.send(m), 80 * (i + 1)));
+  void (async () => {
+    for (const q of queue) {
+      await new Promise(r => setTimeout(r, 80));
+      const image = await wireImage(q.image);
+      if (image) mp.send({ type: "image", imageFor: { id: q.id, image } });
+    }
+  })();
 }
 
 const _remoteFlagCache: { [id: string]: Flag } = {};
@@ -562,17 +576,24 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         if (f) flags[fid] = { ...f, image: "" };
       });
       mp.sendTo(sid, { type: "state", state: masked, names, cards, flags });
-      let n = 0;
+      const toSend: { id: string; image: string }[] = [];
       fresh.forEach(c => {
         known.add(c);
         const img = getCard(c)?.image;
-        if (img) setTimeout(() => mp.sendTo(sid, { type: "image", imageFor: { id: c, image: img } }), 80 * ++n);
+        if (img) toSend.push({ id: c, image: img });
       });
       Object.keys(flags).forEach(fid => {
         known.add("flag:" + fid);
         const img = flagOf(fid)?.image;
-        if (img) setTimeout(() => mp.sendTo(sid, { type: "image", imageFor: { id: "flag:" + fid, image: img } }), 80 * ++n);
+        if (img) toSend.push({ id: "flag:" + fid, image: img });
       });
+      void (async () => {
+        for (const q of toSend) {
+          await new Promise(r => setTimeout(r, 80));
+          const image = await wireImage(q.image);
+          if (image) mp.sendTo(sid, { type: "image", imageFor: { id: q.id, image } });
+        }
+      })();
       specKnownRef.current.set(sid, known);
     });
   }
