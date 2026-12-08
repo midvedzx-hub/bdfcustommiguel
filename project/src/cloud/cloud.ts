@@ -3,7 +3,8 @@ import { supabase, cloudConfigured } from "@/cloud/supabaseClient";
 import { createSyncEngine, localKeys, type CloudClient, type CloudRow, type KV } from "@/cloud/syncEngine";
 import { setSaveListener } from "@/storage";
 
-import { kv } from "@/kv";
+// หมายเหตุ: ตั้งชื่อ appKv ไม่ให้ชนกับตัวแปรอะแดปเตอร์ด้านล่าง (เดิมชื่อ kv ซ้ำกัน ทำให้ kv.setItem ชี้ไปที่อะแดปเตอร์ → "setItem is not a function")
+import { kv as appKv } from "@/kv";
 /* ระบบบัญชีคลาวด์ (ล็อกอินด้วย Discord ผ่าน Supabase) + ซิงก์เบื้องหลัง */
 
 export type CloudStatus = "disabled" | "signed-out" | "idle" | "syncing" | "offline" | "error";
@@ -17,10 +18,11 @@ export const getCloudState = () => state;
 export const subscribeCloud = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
 export const useCloud = () => useSyncExternalStore(subscribeCloud, getCloudState, getCloudState);
 
-const kv: KV = {
-  get: k => { try { return kv.getItem(k); } catch { return null; } },
-  set: (k, v) => { kv.setItem(k, v); },
-  remove: k => { try { kv.removeItem(k); } catch { /* ignore */ } },
+// อะแดปเตอร์ให้ซิงก์เอนจินใช้พื้นที่เก็บข้อมูลของเกม (src/kv.ts)
+const syncKv: KV = {
+  get: k => { try { return appKv.getItem(k); } catch { return null; } },
+  set: (k, v) => { appKv.setItem(k, v); },
+  remove: k => { try { appKv.removeItem(k); } catch { /* ignore */ } },
 };
 
 const client: CloudClient = {
@@ -51,7 +53,7 @@ export function syncNow(): Promise<void> {
     dirtyAt = null;
     set({ status: "syncing", error: null });
     try {
-      const res = await createSyncEngine({ client, kv, userId: u.id }).sync(at);
+      const res = await createSyncEngine({ client, kv: syncKv, userId: u.id }).sync(at);
       set({ status: "idle", lastSync: Date.now(), error: null });
       if (res.changedLocal) window.dispatchEvent(new Event("cbf-cloud-applied"));
     } catch (e) {
@@ -74,22 +76,22 @@ async function onSession(session: { user: { id: string; user_metadata?: Record<s
   const m = session.user.user_metadata ?? {};
   const name = String(m.full_name ?? m.name ?? m.user_name ?? session.user.email ?? "Discord");
   const user: CloudUser = { id: session.user.id, name, avatar: typeof m.avatar_url === "string" ? m.avatar_url : undefined };
-  const prev = (() => { try { return kv.getItem(LAST_USER); } catch { return null; } })();
+  const prev = (() => { try { return appKv.getItem(LAST_USER); } catch { return null; } })();
   if (prev && prev !== user.id && hasLocalData()) {
     const merge = window.confirm("ข้อมูลในเครื่องนี้เคยซิงก์กับบัญชีอื่น\n\nตกลง = รวมข้อมูลในเครื่องเข้ากับบัญชีนี้\nยกเลิก = ล้างข้อมูลในเครื่องก่อน แล้วดึงข้อมูลของบัญชีนี้");
     if (!merge) clearLocalData();
   }
-  try { kv.setItem(LAST_USER, user.id); } catch { /* ignore */ }
+  try { appKv.setItem(LAST_USER, user.id); } catch { /* ignore */ }
   set({ user, status: "idle", error: null });
   void syncNow();
 }
 
 function hasLocalData(): boolean {
-  return ["cbf_cards", "cbf_decks", "cbf_flags", "cbf_custom_kw"].some(k => { try { const v = JSON.parse(kv.getItem(k) ?? "[]"); return Array.isArray(v) && v.length > 0; } catch { return false; } });
+  return ["cbf_cards", "cbf_decks", "cbf_flags", "cbf_custom_kw"].some(k => { try { const v = JSON.parse(appKv.getItem(k) ?? "[]"); return Array.isArray(v) && v.length > 0; } catch { return false; } });
 }
 function clearLocalData() {
-  localKeys().forEach(k => kv.remove(k));
-  try { kv.keys().filter(k => k.startsWith("cbf_sync_")).forEach(k => kv.removeItem(k)); } catch { /* ignore */ }
+  localKeys().forEach(k => { try { appKv.removeItem(k); } catch { /* ignore */ } });
+  try { appKv.keys().filter(k => k.startsWith("cbf_sync_")).forEach(k => appKv.removeItem(k)); } catch { /* ignore */ }
   window.dispatchEvent(new Event("cbf-cloud-applied"));
 }
 
@@ -116,6 +118,6 @@ export async function signOutCloud() {
   if (!supabase) return;
   const clear = window.confirm("ออกจากระบบ\n\nต้องการล้างการ์ด/เด็คในเครื่องนี้ด้วยไหม?\n(ข้อมูลยังอยู่บนคลาวด์ ล็อกอินใหม่แล้วดึงกลับมาได้)\n\nตกลง = ล้างในเครื่อง · ยกเลิก = เก็บไว้ในเครื่อง");
   await supabase.auth.signOut();
-  if (clear) { clearLocalData(); try { kv.removeItem(LAST_USER); } catch { /* ignore */ } }
+  if (clear) { clearLocalData(); try { appKv.removeItem(LAST_USER); } catch { /* ignore */ } }
   set({ user: null, status: "signed-out", lastSync: null, error: null });
 }
