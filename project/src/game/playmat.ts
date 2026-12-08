@@ -1,3 +1,4 @@
+import { kv } from "@/kv";
 // ธีมสนาม (Playmat) ของผู้เล่น — ตกแต่งอย่างเดียว ไม่กระทบเกม · จำค่าไว้ในเครื่อง (localStorage)
 // ใช้กับสนามฝั่งเราเท่านั้น เพื่อนที่เล่นด้วยยังเห็นสนามของเราเป็นแบบปกติ
 export interface PlaymatPreset { id: string; name: string; css: (flagColor: string) => string; swatch: string }
@@ -31,7 +32,7 @@ const DEFAULT: PlaymatSettings = { preset: "default", custom: "", dim: 25, share
 
 function load(): PlaymatSettings {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = kv.getItem(KEY);
     if (!raw) return { ...DEFAULT };
     const o = JSON.parse(raw) as Partial<PlaymatSettings>;
     return {
@@ -53,7 +54,7 @@ export function getPlaymat(): PlaymatSettings { return current; }
 export function setPlaymat(patch: Partial<PlaymatSettings>): boolean {
   current = { ...current, ...patch };
   let ok = true;
-  try { localStorage.setItem(KEY, JSON.stringify(current)); } catch { ok = false; }
+  try { kv.setItem(KEY, JSON.stringify(current)); } catch { ok = false; }
   listeners.forEach(f => f());
   return ok;
 }

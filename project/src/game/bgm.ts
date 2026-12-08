@@ -1,3 +1,4 @@
+import { kv } from "@/kv";
 // เพลงประกอบ (BGM) วนซ้ำ ปรับระดับเสียงได้ จำค่าไว้ใน localStorage
 // เบราว์เซอร์บล็อกการเล่นเสียงอัตโนมัติ จึงเริ่มเล่นหลังผู้เล่นคลิก/กดแป้นครั้งแรก
 const BASE = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
@@ -5,10 +6,10 @@ const SRC = `${BASE}audio/bgm.mp3`;
 export const BGM_TITLE = "The Sound of Lost Joy";
 
 function read(key: string, def: string): string {
-  try { return localStorage.getItem(key) ?? def; } catch { return def; }
+  try { return kv.getItem(key) ?? def; } catch { return def; }
 }
 function write(key: string, v: string) {
-  try { localStorage.setItem(key, v); } catch { /* ignore */ }
+  try { kv.setItem(key, v); } catch { /* ignore */ }
 }
 
 let audio: HTMLAudioElement | null = null;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Clock, Crown, Maximize2, RotateCcw, Settings, User, Users, X } from "lucide-react";
 
+import { kv } from "@/kv";
 /* Life Counter เต็มจอ — ไว้ใช้เล่นจริงกับเพื่อน (ไม่เกี่ยวกับเกมในเว็บ)
  * - แตะครึ่งซ้าย = ลด · แตะครึ่งขวา = เพิ่ม · กดค้างเพื่อเพิ่ม/ลดต่อเนื่อง
  * - 2 ผู้เล่น: จอแบ่งบน/ล่าง ฝั่งบนกลับหัวไว้ให้คู่แข่งที่นั่งตรงข้ามอ่านได้
@@ -23,7 +24,7 @@ const defaults = (): LCState => ({
 
 function load(): LCState {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    const raw = JSON.parse(kv.getItem(KEY) ?? "null");
     if (raw && Array.isArray(raw.players) && raw.players.length >= 2) return { ...defaults(), ...raw };
   } catch { /* ใช้ค่าเริ่มต้น */ }
   return defaults();
@@ -37,7 +38,7 @@ export function LifeCounter({ onExit, onOnline }: { onExit: () => void; onOnline
   const [showSettings, setShowSettings] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* ignore */ } }, [st]);
+  useEffect(() => { try { kv.setItem(KEY, JSON.stringify(st)); } catch { /* ignore */ } }, [st]);
 
   // กันจอดับ (Screen Wake Lock) ขณะเปิดหน้านี้
   useEffect(() => {

@@ -1,6 +1,7 @@
 import type { Card, Deck, Flag, GameState, RuleSet } from "@/types";
 import { getCard } from "@/game/engine";
 
+import { kv } from "@/kv";
 // เซฟเกมที่กำลังเล่นค้างอยู่ (บอท / ออนไลน์) ไว้ใน localStorage — เปิดเกมใหม่แล้ว "เล่นต่อ" ได้
 // ไม่เก็บรูปการ์ด (ใหญ่มาก) — ตอนเล่นต่อดึงรูปจากคลังการ์ดในเครื่อง / ให้เพื่อนส่งรูปมาใหม่ตอนต่อห้อง
 const KEY = "cbf_saved_game";
@@ -47,12 +48,12 @@ export function buildSave(args: {
 }
 
 export function saveGame(s: SavedGame): boolean {
-  try { localStorage.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
+  try { kv.setItem(KEY, JSON.stringify(s)); return true; } catch { return false; }
 }
 
 export function loadSavedGame(): SavedGame | null {
   try {
-    const raw = localStorage.getItem(KEY);
+    const raw = kv.getItem(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as SavedGame;
     if (s?.v !== 1 || !s.state?.host || !s.state?.guest || !s.hostDeck) return null;
@@ -61,7 +62,7 @@ export function loadSavedGame(): SavedGame | null {
 }
 
 export function clearSavedGame() {
-  try { localStorage.removeItem(KEY); } catch { /* ignore */ }
+  try { kv.removeItem(KEY); } catch { /* ignore */ }
 }
 
 const PHASE: Record<string, string> = { draw: "Draw", charge: "Charge", main: "Main", attack: "Attack", final: "Final" };

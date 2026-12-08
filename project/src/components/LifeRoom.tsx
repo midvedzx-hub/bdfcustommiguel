@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Clock, Copy, Crown, Lock, Settings, User, Users, WifiOff, X } from "lucide-react";
 import { getPlayerName, savePlayerName } from "@/storage";
+import { kv } from "@/kv";
 import {
   LifeNet, LR_COLORS, LR_MAX_PLAYERS, genRoomCode, lrReduce, newState, shownLife,
   type LREvent, type LRMsg, type LRPending, type LRPlayer, type LRState,
@@ -20,8 +21,8 @@ const fmtTime = (t: number) => new Date(t).toLocaleTimeString("th-TH", { hour12:
 
 function myPid(): string {
   try {
-    let p = localStorage.getItem(PID_KEY);
-    if (!p) { p = "u" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3); localStorage.setItem(PID_KEY, p); }
+    let p = kv.getItem(PID_KEY);
+    if (!p) { p = "u" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-3); kv.setItem(PID_KEY, p); }
     return p;
   } catch { return "u" + Math.random().toString(36).slice(2, 10); }
 }
@@ -69,7 +70,7 @@ export function LifeRoom({ onExit, pidOverride }: { onExit: () => void; pidOverr
     stRef.current = r;
     setSt(r);
     net.broadcast({ t: "state", state: r });
-    try { localStorage.setItem(HOST_KEY, JSON.stringify({ code: r.room, hostId: id, state: r })); } catch { /* ignore */ }
+    try { kv.setItem(HOST_KEY, JSON.stringify({ code: r.room, hostId: id, state: r })); } catch { /* ignore */ }
     return null;
   }, [id, net]);
 
@@ -141,7 +142,7 @@ export function LifeRoom({ onExit, pidOverride }: { onExit: () => void; pidOverr
         : newState(code, id, nm);
       roomRef.current = code;
       stRef.current = base; setSt(base);
-      try { localStorage.setItem(HOST_KEY, JSON.stringify({ code, hostId: id, state: base })); } catch { /* ignore */ }
+      try { kv.setItem(HOST_KEY, JSON.stringify({ code, hostId: id, state: base })); } catch { /* ignore */ }
       setPhase("play");
     } catch (e) { setErr((e as Error).message); net.destroy(); }
     setBusy(false);
@@ -165,7 +166,7 @@ export function LifeRoom({ onExit, pidOverride }: { onExit: () => void; pidOverr
       roomRef.current = code;
       pending.current = []; seq.current = 0;
       net.sendToHost({ t: "join", pid: id, name: nm });
-      try { localStorage.setItem(LAST_KEY, JSON.stringify({ code })); } catch { /* ignore */ }
+      try { kv.setItem(LAST_KEY, JSON.stringify({ code })); } catch { /* ignore */ }
       setLink("ok");
       setPhase("play");
     } catch (e) { setErr((e as Error).message); net.destroy(); }
@@ -211,7 +212,7 @@ export function LifeRoom({ onExit, pidOverride }: { onExit: () => void; pidOverr
   /* ---------- หน้าเข้าห้อง ---------- */
   if (phase === "entry" || !st) {
     let savedHost: { code: string; state: LRState } | null = null;
-    try { const raw = JSON.parse(localStorage.getItem(HOST_KEY) ?? "null"); if (raw?.code && raw.state && raw.hostId === id) savedHost = raw; } catch { /* ignore */ }
+    try { const raw = JSON.parse(kv.getItem(HOST_KEY) ?? "null"); if (raw?.code && raw.state && raw.hostId === id) savedHost = raw; } catch { /* ignore */ }
     const card: React.CSSProperties = { background: "#0f172a", border: "1px solid #1e293b", borderRadius: 16, padding: 16, marginBottom: 14 };
     const input: React.CSSProperties = { background: "#020617", color: "#f1f5f9", border: "1px solid #334155", borderRadius: 10, padding: "11px 12px", fontSize: 16, outline: "none", width: "100%", boxSizing: "border-box" };
     const btn = (bg: string, dis = false): React.CSSProperties => ({ background: bg, color: "#fff", border: "none", borderRadius: 12, padding: "12px 16px", fontSize: 16, fontWeight: 700, cursor: dis ? "default" : "pointer", opacity: dis ? 0.5 : 1, width: "100%" });

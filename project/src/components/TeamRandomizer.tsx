@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Copy, Dices, RotateCcw, Trash2, Users, X } from "lucide-react";
 
+import { kv } from "@/kv";
 /* สุ่มทีม / สุ่มผู้เล่นในทีม / สุ่มฝั่ง-ใครเริ่มก่อน — ไว้ใช้เล่นจริงกับเพื่อน (แทนการโอน้อยออก)
  *  ① ใส่รายชื่อผู้เล่น  ② สุ่มแบ่งทีม (จำนวนคนต่างกันไม่เกิน 1)
  *  ③ สุ่มผู้เล่นตัวแทนของแต่ละทีมในรอบนี้ (ไม่ซ้ำคนจนกว่าทีมจะครบทุกคน)
@@ -31,7 +32,7 @@ const defaults = (): TRState => ({ players: [], teamCount: 2, teamNames: default
 
 function load(): TRState {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    const raw = JSON.parse(kv.getItem(KEY) ?? "null");
     if (raw && Array.isArray(raw.players)) return { ...defaults(), ...raw };
   } catch { /* ใช้ค่าเริ่มต้น */ }
   return defaults();
@@ -86,7 +87,7 @@ export function TeamRandomizer({ onExit }: { onExit: () => void }) {
   const [copied, setCopied] = useState(false);
   const alive = useRef(true);
 
-  useEffect(() => { try { localStorage.setItem(KEY, JSON.stringify(st)); } catch { /* ignore */ } }, [st]);
+  useEffect(() => { try { kv.setItem(KEY, JSON.stringify(st)); } catch { /* ignore */ } }, [st]);
   useEffect(() => () => { alive.current = false; }, []);
 
   const upd = (f: (s: TRState) => TRState) => setSt(s => f(s));

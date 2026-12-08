@@ -1,21 +1,22 @@
+import { kv } from "@/kv";
 // เสียงเอฟเฟกต์สังเคราะห์ด้วย WebAudio (ไม่ต้องมีไฟล์เสียง) เปิด/ปิดได้ และจำค่าไว้
 let ctx: AudioContext | null = null;
 let muted = (() => {
-  try { return localStorage.getItem("cbf_muted") === "1"; } catch { return false; }
+  try { return kv.getItem("cbf_muted") === "1"; } catch { return false; }
 })();
 let sfxVol = (() => {
-  try { const v = parseFloat(localStorage.getItem("cbf_sfx_vol") ?? ""); return isNaN(v) ? 0.8 : Math.min(1, Math.max(0, v)); } catch { return 0.8; }
+  try { const v = parseFloat(kv.getItem("cbf_sfx_vol") ?? ""); return isNaN(v) ? 0.8 : Math.min(1, Math.max(0, v)); } catch { return 0.8; }
 })();
 export function getSfxVolume() { return sfxVol; }
 export function setSfxVolume(v: number) {
   sfxVol = Math.min(1, Math.max(0, v));
-  try { localStorage.setItem("cbf_sfx_vol", String(sfxVol)); } catch { /* ignore */ }
+  try { kv.setItem("cbf_sfx_vol", String(sfxVol)); } catch { /* ignore */ }
 }
 
 export function isMuted() { return muted; }
 export function setMuted(v: boolean) {
   muted = v;
-  try { localStorage.setItem("cbf_muted", v ? "1" : "0"); } catch { /* ignore */ }
+  try { kv.setItem("cbf_muted", v ? "1" : "0"); } catch { /* ignore */ }
 }
 
 function audio(): AudioContext | null {

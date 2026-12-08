@@ -5,6 +5,7 @@ import { ChevronDown, Plus, Search, Star, X } from "lucide-react";
 import type { AutoEffect, AutoEffectType, AutoSkill } from "@/types";
 import { EFFECT_LABELS } from "@/types";
 
+import { kv } from "@/kv";
 /* ตัวเลือกความสามารถ (เอฟเฟกต์) แบบค้นหาได้
  * - พิมพ์ค้นหาได้ทั้งภาษาไทย/อังกฤษ (เช่น "ทำลาย", "destroy", "soul", "จั่ว")
  * - แบ่งหมวดหมู่ + ปุ่มกรองหมวด
@@ -103,10 +104,10 @@ const groupOf = (t: string): Group => META[t]?.g ?? G_OTHER;
 
 const RECENT_KEY = "cbf_recent_effects";
 function loadRecent(): AutoEffectType[] {
-  try { const r = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(r) ? r : []; } catch { return []; }
+  try { const r = JSON.parse(kv.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(r) ? r : []; } catch { return []; }
 }
 function pushRecent(t: AutoEffectType) {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify([t, ...loadRecent().filter(x => x !== t)].slice(0, 8))); } catch { /* ignore */ }
+  try { kv.setItem(RECENT_KEY, JSON.stringify([t, ...loadRecent().filter(x => x !== t)].slice(0, 8))); } catch { /* ignore */ }
 }
 
 /** สร้างเอฟเฟกต์ใหม่ของชนิดที่เลือก พร้อมค่าเริ่มต้นที่ใช้บ่อย */

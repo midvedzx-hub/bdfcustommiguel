@@ -1,6 +1,7 @@
 import type { Card, Flag, Deck, RuleSet, CustomKeyword } from "./types";
 import { DEFAULT_RULES, deckBuddies } from "./types";
 
+import { kv, kvLimitBytes, kvMode, kvUsedBytes } from "@/kv";
 // ให้ระบบคลาวด์รู้ว่ามีการบันทึกข้อมูลในเครื่อง (ซิงก์เบื้องหลัง)
 export type SaveKind = "card" | "deck" | "flag" | "keyword" | "rules";
 let saveListener: ((k: SaveKind) => void) | null = null;
@@ -15,7 +16,7 @@ const KEYS = {
 
 function load<T>(key: string): T[] {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = kv.getItem(key);
     return raw ? (JSON.parse(raw) as T[]) : [];
   } catch {
     return [];
@@ -24,8 +25,8 @@ function load<T>(key: string): T[] {
 
 function save<T>(key: string, data: T[]): boolean {
   try {
-    localStorage.setItem(key, JSON.stringify(data));
-    try { localStorage.setItem("cbf_last_change", String(Date.now())); } catch { /* ignore */ }
+    kv.setItem(key, JSON.stringify(data));
+    try { kv.setItem("cbf_last_change", String(Date.now())); } catch { /* ignore */ }
     return true;
   } catch (e) {
     console.error("Save failed", e);
@@ -47,7 +48,7 @@ export function saveFlags(flags: Flag[]): boolean {
 // มอนสเตอร์/ไอเทมที่ใช้ "ถอด Soul / Stand ตัวเอง" เป็น Counter ถือเป็น Counter 【Act】 ทำครั้งเดียวแล้วจำไว้
 function migrateCounterAct(cards: Card[]): Card[] {
   try {
-    if (localStorage.getItem("cbf_mig_counter_act") === "1") return cards;
+    if (kv.getItem("cbf_mig_counter_act") === "1") return cards;
     let changed = false;
     const out = cards.map(c => {
       if (c.type !== "Monster" && c.type !== "Item") return c;
@@ -60,8 +61,8 @@ function migrateCounterAct(cards: Card[]): Card[] {
       });
       return changed ? { ...c, autoSkills: skills } : c;
     });
-    localStorage.setItem("cbf_mig_counter_act", "1");
-    if (changed) localStorage.setItem(KEYS.cards, JSON.stringify(out));
+    kv.setItem("cbf_mig_counter_act", "1");
+    if (changed) kv.setItem(KEYS.cards, JSON.stringify(out));
     return out;
   } catch { return cards; }
 }
@@ -88,7 +89,7 @@ export function saveDecks(decks: Deck[]): boolean {
 
 export function getRules(): RuleSet {
   try {
-    const raw = localStorage.getItem("cbf_rules");
+    const raw = kv.getItem("cbf_rules");
     return raw ? { ...DEFAULT_RULES, ...(JSON.parse(raw) as Partial<RuleSet>) } : { ...DEFAULT_RULES };
   } catch {
     return { ...DEFAULT_RULES };
@@ -96,7 +97,7 @@ export function getRules(): RuleSet {
 }
 
 export function saveRules(rules: RuleSet): void {
-  try { localStorage.setItem("cbf_rules", JSON.stringify(rules)); notify("rules"); } catch { /* ignore */ }
+  try { kv.setItem("cbf_rules", JSON.stringify(rules)); notify("rules"); } catch { /* ignore */ }
 }
 
 export function uid(): string {
@@ -105,13 +106,13 @@ export function uid(): string {
 
 export function getCustomKeywords(): CustomKeyword[] {
   try {
-    const raw = localStorage.getItem("cbf_custom_kw");
+    const raw = kv.getItem("cbf_custom_kw");
     return raw ? (JSON.parse(raw) as CustomKeyword[]) : [];
   } catch { return []; }
 }
 
 export function saveCustomKeywords(list: CustomKeyword[]): void {
-  try { localStorage.setItem("cbf_custom_kw", JSON.stringify(list)); notify("keyword"); } catch { /* ignore */ }
+  try { kv.setItem("cbf_custom_kw", JSON.stringify(list)); notify("keyword"); } catch { /* ignore */ }
 }
 
 export function exportAll(): string {
@@ -217,28 +218,29 @@ export function fileToBase64(file: File): Promise<string> {
 
 /* ---------------- สำรองข้อมูล ---------------- */
 // การ์ด/เด็ค/Flag ทั้งหมดอยู่ใน localStorage ของเบราว์เซอร์ — ล้างข้อมูลเว็บ/เปลี่ยนเครื่อง/พื้นที่เต็ม = หายหมด จึงเตือนให้ Export เป็นไฟล์เก็บไว้
-const num = (k: string) => { try { const v = parseInt(localStorage.getItem(k) ?? "", 10); return isNaN(v) ? 0 : v; } catch { return 0; } };
+const num = (k: string) => { try { const v = parseInt(kv.getItem(k) ?? "", 10); return isNaN(v) ? 0 : v; } catch { return 0; } };
 export function backupAll(): void {
   const d = new Date();
   const pad = (n: number) => String(n).padStart(2, "0");
   downloadJSON(exportAll(), `custom-buddyfight-backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`);
-  try { localStorage.setItem("cbf_last_backup", String(Date.now())); localStorage.removeItem("cbf_backup_snooze"); } catch { /* ignore */ }
+  try { kv.setItem("cbf_last_backup", String(Date.now())); kv.removeItem("cbf_backup_snooze"); } catch { /* ignore */ }
 }
 export function snoozeBackupReminder(days = 1): void {
-  try { localStorage.setItem("cbf_backup_snooze", String(Date.now() + days * 86400000)); } catch { /* ignore */ }
+  try { kv.setItem("cbf_backup_snooze", String(Date.now() + days * 86400000)); } catch { /* ignore */ }
 }
 // ขนาดข้อมูลของเกมใน localStorage (ตัวอักษร ≈ ไบต์ x2; โควตามาตรฐานประมาณ 5 MB)
 export function storageUsageBytes(): number {
   let total = 0;
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k && k.startsWith("cbf_")) total += (k.length + (localStorage.getItem(k)?.length ?? 0)) * 2;
+    for (let i = 0; i < kv.length; i++) {
+      const k = kv.key(i);
+      if (k && k.startsWith("cbf_")) total += (k.length + (kv.getItem(k)?.length ?? 0)) * 2;
     }
   } catch { /* ignore */ }
   return total;
 }
-export const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
+// เพดานพื้นที่เก็บข้อมูล: ใช้ IndexedDB จึงจุได้มาก (ตามพื้นที่ว่างของเครื่อง) · ถ้าเบราว์เซอร์ใช้ IndexedDB ไม่ได้จะเป็น ~5 MB แบบ localStorage เดิม
+export const STORAGE_QUOTA_BYTES = kvLimitBytes();
 export interface BackupStatus {
   hasData: boolean;
   lastBackup: number;      // 0 = ไม่เคยสำรอง
@@ -310,12 +312,83 @@ export function compressImage(file: File, maxDim = 480, quality = 0.82): Promise
   });
 }
 
+/* ---------------- รูปเคลื่อนไหว (GIF / WebP เคลื่อนไหว / APNG) ---------------- */
+// รูปทั้งหมดเก็บเป็นข้อความ (data URL) ใน localStorage ซึ่งมีเพดานรวมราว 5MB จึงต้องจำกัดขนาดไฟล์เคลื่อนไหว
+export const MAX_ANIM_BYTES = (kvMode() === "idb" ? 8 : 1.5) * 1024 * 1024; // ไฟล์เคลื่อนไหวต่อรูป (พื้นที่ใหญ่ขึ้นแล้วจึงรับ GIF ใหญ่ขึ้นได้)
+
+// เพดานของ localStorage ต่างกันตามเบราว์เซอร์/เครื่อง จึง "ลองเขียนจริง" ว่ามีที่ว่างพอสำหรับข้อความขนาดนี้ไหม (แล้วลบทิ้งทันที)
+export function hasRoomFor(chars: number): boolean {
+  if (kvMode() === "idb") return kvUsedBytes() + chars * 2 <= kvLimitBytes(); // IndexedDB: เทียบกับเพดานที่คำนวณไว้ ไม่ต้องลองเขียนจริง
+  const probe = "cbf_probe_tmp";
+  try {
+    kv.removeItem(probe);
+    kv.setItem(probe, "0".repeat(chars));
+    kv.removeItem(probe);
+    return true;
+  } catch {
+    try { kv.removeItem(probe); } catch { /* ignore */ }
+    return false;
+  }
+}
+
+export function storageUsedChars(): number {
+  let n = 0;
+  try { for (let i = 0; i < kv.length; i++) { const k = kv.key(i); if (k) n += k.length + (kv.getItem(k)?.length ?? 0); } } catch { /* ignore */ }
+  return n;
+}
+
+// ตรวจว่าไฟล์รูปเคลื่อนไหวจริงไหม: GIF = มี Graphic Control Extension ตั้งแต่ 2 เฟรม, WebP = มีแฟล็กอนิเมชัน (VP8X), PNG = มีชังก์ acTL (APNG)
+export function isAnimatedImage(buf: Uint8Array): boolean {
+  const asc = (a: number, b: number) => String.fromCharCode(...buf.subarray(a, b));
+  if (buf.length > 10 && asc(0, 3) === "GIF") {
+    let frames = 0;
+    for (let i = 0; i + 3 < buf.length; i++) {
+      if (buf[i] === 0x21 && buf[i + 1] === 0xf9 && buf[i + 2] === 0x04 && ++frames >= 2) return true;
+    }
+    return false;
+  }
+  if (buf.length > 30 && asc(0, 4) === "RIFF" && asc(8, 12) === "WEBP") {
+    if (asc(12, 16) === "VP8X") return (buf[20] & 0x02) !== 0; // บิตอนิเมชัน
+    return false;
+  }
+  if (buf.length > 40 && buf[0] === 0x89 && asc(1, 4) === "PNG") {
+    for (let i = 8; i + 8 < buf.length; ) {
+      const len = (buf[i] << 24) | (buf[i + 1] << 16) | (buf[i + 2] << 8) | buf[i + 3];
+      const type = asc(i + 4, i + 8);
+      if (type === "acTL") return true;
+      if (type === "IDAT" || type === "IEND") return false;
+      i += 12 + len;
+    }
+  }
+  return false;
+}
+
+export class AnimatedImageError extends Error {
+  constructor(public kind: "too-big" | "no-space", public bytes: number, public detail: string) { super(detail); }
+}
+
+// เตรียมรูปที่ผู้ใช้เลือกก่อนเก็บ: ไฟล์เคลื่อนไหวเก็บไฟล์เดิม (ไม่ย่อ จึงยังขยับได้) ส่วนรูปนิ่งย่อเป็น JPEG เหมือนเดิม
+export async function prepareImage(file: File, opts?: { forceStatic?: boolean }): Promise<{ data: string; animated: boolean }> {
+  if (!opts?.forceStatic && /^image\/(gif|webp|png|apng)/.test(file.type) && file.size <= 40 * 1024 * 1024) {
+    const buf = new Uint8Array(await file.arrayBuffer());
+    if (isAnimatedImage(buf)) {
+      if (file.size > MAX_ANIM_BYTES) throw new AnimatedImageError("too-big", file.size, `ไฟล์ขนาด ${(file.size / 1048576).toFixed(1)} MB ใหญ่เกิน ${(MAX_ANIM_BYTES / 1048576).toFixed(1)} MB`);
+      const data = await fileToBase64(file);
+      if (!hasRoomFor(data.length + 80_000)) { // เผื่อที่ให้ข้อมูลการ์ดอื่น/ข้อความที่ต้องบันทึกตามหลังด้วย
+        throw new AnimatedImageError("no-space", file.size, "พื้นที่เก็บข้อมูลของเบราว์เซอร์เหลือไม่พอสำหรับรูปเคลื่อนไหวนี้ (ลองลบรูป/การ์ดเก่า หรือ Export สำรองแล้วล้างข้อมูล)");
+      }
+      return { data, animated: true };
+    }
+  }
+  return { data: await compressImage(file), animated: false };
+}
+
 // ชื่อผู้เล่น (แสดงในเกม / แชท)
 const NAME_KEY = "cbf_player_name";
 export const cleanPlayerName = (n: string) => n.replace(/[\u0000-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim().slice(0, 14);
 export function getPlayerName(): string {
-  try { return cleanPlayerName(localStorage.getItem(NAME_KEY) ?? ""); } catch { return ""; }
+  try { return cleanPlayerName(kv.getItem(NAME_KEY) ?? ""); } catch { return ""; }
 }
 export function savePlayerName(name: string): void {
-  try { localStorage.setItem(NAME_KEY, cleanPlayerName(name)); } catch { /* ignore */ }
+  try { kv.setItem(NAME_KEY, cleanPlayerName(name)); } catch { /* ignore */ }
 }
