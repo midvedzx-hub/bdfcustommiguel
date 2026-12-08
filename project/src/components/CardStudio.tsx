@@ -552,6 +552,20 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
                 <AutoTextarea value={editing.flavorText ?? ""} onChange={v => setEditing({ ...editing, flavorText: v })} placeholder='เช่น "ข้าจะไม่ถอยแม้แต่ก้าวเดียว!" (ไม่มีผลต่อเกม แค่แสดงบนการ์ด)' className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 mt-1 focus:border-cyan-500 outline-none italic" />
               </div>
 
+              <div>
+                <label className="text-sm text-slate-400">พื้นหลังกล่องข้อความความสามารถบนการ์ด</label>
+                <div className="flex flex-wrap gap-2 mt-1">
+                  {([["solid", "มีพื้นหลัง"], ["soft", "กึ่งโปร่ง"], ["clear", "ใส (ไม่มีพื้นหลัง)"]] as const).map(([v, label]) => {
+                    const on = (editing.textBg ?? "solid") === v;
+                    return (
+                      <button key={v} type="button" onClick={() => setEditing({ ...editing, textBg: v === "solid" ? undefined : v })}
+                        className={`px-3 py-1.5 rounded-lg border text-sm ${on ? "bg-cyan-700 border-cyan-400 text-white" : "bg-slate-800 border-slate-600 text-slate-300 hover:border-cyan-500"}`}>{label}</button>
+                    );
+                  })}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-1">ตกแต่งอย่างเดียว ไม่มีผลต่อเกม · แบบใสจะเพิ่มเงาให้ตัวอักษรอ่านออกบนรูป · ดูตัวอย่างได้ที่การ์ดด้านข้างทันที</div>
+              </div>
+
               <div className="border-t border-slate-800 pt-4">
                 <h3 className="font-bold text-amber-300 flex items-center gap-2 mb-1"><Zap size={16} /> คีย์เวิร์ด</h3>
                 <p className="text-xs text-slate-500 mb-3">กดเพื่อเปิด/ปิด · <span className="text-emerald-300">● เกมบังคับผลอัตโนมัติ</span> · <span className="text-slate-400">○ ป้ายคีย์เวิร์ด (ใส่สกิลอัตโนมัติควบคู่เพื่อให้ทำงานจริง)</span> · ชี้ที่ปุ่มเพื่ออ่านคำอธิบาย</p>

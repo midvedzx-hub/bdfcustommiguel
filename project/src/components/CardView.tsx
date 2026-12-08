@@ -100,6 +100,18 @@ export function SoulRail({ count, guardCost }: { count: number; guardCost: numbe
 //  - ไอเทม: ป้ายไอเทมมุมซ้ายบน, Power/Critical ใต้ป้าย, ป้าย Tag สีเทาใต้กล่องข้อความ
 //  - Impact: เป็นการ์ดแนวนอน (88:63) กล่องข้อความซ้าย ป้าย Tag ขวา
 // ทุกอย่างใช้หน่วย em และ font-size = ความกว้าง/16 จึงย่อ-ขยายได้ทุกขนาด
+// สไตล์กล่องข้อความบนการ์ดตามที่ผู้ออกแบบเลือก (มีพื้นหลัง / กึ่งโปร่ง / ใส)
+// scale = ความทึบของกล่องเดิม (ช่องความสามารถ .74, ช่อง Flavor .9) — โหมดใสเติมเงาตัวอักษรให้อ่านออกบนรูป
+function textBoxLook(mode: Card["textBg"] | undefined, solidAlpha: number, solidRgb: string): React.CSSProperties {
+  if (mode === "clear") {
+    return { background: "transparent", border: "0.08em solid transparent", textShadow: "0 0 0.15em #000, 0 0 0.3em #000, 0.05em 0.05em 0.12em #000, -0.05em -0.05em 0.12em #000" };
+  }
+  if (mode === "soft") {
+    return { background: `rgba(${solidRgb},${(solidAlpha * 0.5).toFixed(2)})`, border: "0.08em solid rgba(255,255,255,.12)", textShadow: "0 0 0.2em #000, 0.04em 0.04em 0.1em #000" };
+  }
+  return { background: `rgba(${solidRgb},${solidAlpha})`, border: "0.08em solid rgba(255,255,255,.18)" };
+}
+
 export function CardView({
   card, flag, size = "md", sizeValue, width, stats, onStatHover, soul, faceDown, hideText, onClick, className = "", style,
   draggable, onDragStart, onDragEnd, onInspect, children,
@@ -133,7 +145,7 @@ export function CardView({
   const flavor = card.flavorText?.trim() ?? "";
   const flavorBox = (opts: { ml: string; mr: string; fs: string; maxH: string }) =>
     !compact && flavor ? (
-      <div className="rounded-[0.5em] italic text-center text-slate-100 overflow-hidden shrink-0" style={{ marginLeft: opts.ml, marginRight: opts.mr, marginBottom: "0.4em", fontSize: opts.fs, lineHeight: 1.35, padding: "0.35em 0.6em", maxHeight: opts.maxH, background: "rgba(30,41,59,.9)", border: "0.08em solid rgba(255,255,255,.25)" }}>
+      <div className="rounded-[0.5em] italic text-center text-slate-100 overflow-hidden shrink-0" style={{ marginLeft: opts.ml, marginRight: opts.mr, marginBottom: "0.4em", fontSize: opts.fs, lineHeight: 1.35, padding: "0.35em 0.6em", maxHeight: opts.maxH, ...textBoxLook(card.textBg, 0.9, "30,41,59") }}>
         “{flavor}”
       </div>
     ) : null;
@@ -179,7 +191,7 @@ export function CardView({
         <div className="relative z-10 shrink-0 flex flex-col" style={{ maxHeight: "19em" }}>
           {flavorBox({ ml: "2.7em", mr: "0.7em", fs: "0.6em", maxH: "5.6em" })}
           {!compact && (
-            <div className="rounded-[0.5em] text-white leading-snug overflow-x-hidden" style={{ marginLeft: "2.7em", marginRight: "0.7em", marginBottom: "0.4em", fontSize: "0.62em", background: "rgba(5,8,18,.74)", padding: "0.4em 0.6em", minHeight: 0, maxHeight: flavor ? "7em" : "9.6em", overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,.4) transparent", border: "0.08em solid rgba(255,255,255,.18)" }}>
+            <div className="rounded-[0.5em] text-white leading-snug overflow-x-hidden" style={{ marginLeft: "2.7em", marginRight: "0.7em", marginBottom: "0.4em", fontSize: "0.62em", padding: "0.4em 0.6em", minHeight: 0, maxHeight: flavor ? "7em" : "9.6em", overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,.4) transparent", ...textBoxLook(card.textBg, 0.74, "5,8,18") }}>
               {cost && <div><span className="inline-block bg-white/90 text-slate-900 rounded px-1 mr-1 font-bold">Call Cost</span>{cost}</div>}
               {lines.map((l, i) => <div key={i} className="text-amber-100">▪ {l}</div>)}
               {customTextList(card).map((t, i) => <div key={`ct${i}`} className="text-slate-200">▪ {t}</div>)}
@@ -247,7 +259,7 @@ export function CardView({
   const pills = [tagA ? pill(tagA, "a") : null, tagB ? pill(tagB, "b", flag?.image) : null].filter(Boolean);
 
   const textBox = !compact && hasBody ? (
-    <div className="rounded-[0.5em] text-white leading-snug overflow-x-hidden" style={{ marginLeft: "0.7em", marginRight: isImpact ? "0.3em" : "0.7em", marginBottom: "0.4em", fontSize: isImpact ? "0.56em" : "0.62em", background: "rgba(5,8,18,.74)", padding: "0.4em 0.6em", minHeight: 0, maxHeight: flavor ? (isImpact ? "6em" : "7.5em") : (isImpact ? "9em" : "10.5em"), overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,.4) transparent", border: "0.08em solid rgba(255,255,255,.18)" }}>
+    <div className="rounded-[0.5em] text-white leading-snug overflow-x-hidden" style={{ marginLeft: "0.7em", marginRight: isImpact ? "0.3em" : "0.7em", marginBottom: "0.4em", fontSize: isImpact ? "0.56em" : "0.62em", padding: "0.4em 0.6em", minHeight: 0, maxHeight: flavor ? (isImpact ? "6em" : "7.5em") : (isImpact ? "9em" : "10.5em"), overflowY: "auto", overscrollBehavior: "contain", scrollbarWidth: "thin", scrollbarColor: "rgba(255,255,255,.4) transparent", ...textBoxLook(card.textBg, 0.74, "5,8,18") }}>
       {cost && (
         <div>
           <span className="inline-block bg-slate-950 text-white rounded px-1 mr-1 font-bold border border-white/70">{costLabel}</span>{cost}

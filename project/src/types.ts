@@ -293,6 +293,7 @@ export interface Card {
   callCostExtra?: number; // จ่ายอีกอย่างเพิ่ม: จำนวนของทรัพยากรอีกชนิดที่ไม่ใช่ callCostType (เช่น จ่ายเกจ 2 + Life 1) 0/ไม่ใส่ = จ่ายอย่างเดียว
   customText: string; // รวมทุกข้อความ (คั่นด้วยบรรทัดใหม่) เก็บไว้เพื่อความเข้ากันได้กับการ์ดเก่า
   customTexts?: string[]; // สกิลอิสระหลายข้อ
+  textBg?: "solid" | "soft" | "clear"; // พื้นหลังกล่องข้อความความสามารถบนการ์ด: solid = มีพื้นหลัง (ค่าเริ่มต้น) · soft = กึ่งโปร่ง · clear = ใส ไม่มีพื้นหลัง (ตกแต่งอย่างเดียว)
   flavorText?: string; // Flavor Text: คำพูด/เรื่องราวของการ์ด (แสดงเป็นตัวเอียงท้ายกล่องข้อความ ไม่มีผลต่อเกม)
   autoSkills: AutoSkill[];
   attribute?: string; // เช่น "Dragon / Warrior" แสดงใต้ชื่อการ์ด
