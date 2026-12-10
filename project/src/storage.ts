@@ -370,7 +370,10 @@ export class AnimatedImageError extends Error {
 
 // เตรียมรูปที่ผู้ใช้เลือกก่อนเก็บ: ไฟล์เคลื่อนไหวเก็บไฟล์เดิม (ไม่ย่อ จึงยังขยับได้) ส่วนรูปนิ่งย่อเป็น JPEG เหมือนเดิม
 export async function prepareImage(file: File, opts?: { forceStatic?: boolean }): Promise<{ data: string; animated: boolean }> {
-  if (!opts?.forceStatic && /^image\/(gif|webp|png|apng)/.test(file.type) && file.size <= 40 * 1024 * 1024) {
+  const READ_LIMIT = 256 * 1024 * 1024; // ไฟล์ใหญ่กว่านี้ไม่อ่านเข้าแรมมาตรวจ (กันเบราว์เซอร์ค้าง)
+  if (!opts?.forceStatic && file.type === "image/gif" && file.size > READ_LIMIT)
+    throw new AnimatedImageError("too-big", file.size, `ไฟล์ขนาด ${(file.size / 1048576).toFixed(1)} MB ใหญ่เกิน ${(MAX_ANIM_BYTES / 1048576).toFixed(1)} MB`);
+  if (!opts?.forceStatic && /^image\/(gif|webp|png|apng)/.test(file.type) && file.size <= READ_LIMIT) {
     const buf = new Uint8Array(await file.arrayBuffer());
     if (isAnimatedImage(buf)) {
       if (file.size > MAX_ANIM_BYTES) throw new AnimatedImageError("too-big", file.size, `ไฟล์ขนาด ${(file.size / 1048576).toFixed(1)} MB ใหญ่เกิน ${(MAX_ANIM_BYTES / 1048576).toFixed(1)} MB`);
