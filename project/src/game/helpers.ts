@@ -25,6 +25,7 @@ const KEYWORDS: Record<string, string> = {
   counterattack: "Counterattack",
   ignoreCenter: "Ignore Center",
   indestructibleBattle: "Battle Proof",
+  cannotLose: "ไม่แพ้ด้วยอะไรทั้งสิ้น",
   indestructible: "ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้",
   unnullifiable: "ไม่สามารถถูกยกเลิกความสามารถได้",
 };
@@ -224,7 +225,8 @@ export function costText(card: Card): string {
   { const ic = impactCastCondText(card); if (ic) parts.push(`[เงื่อนไขการร่าย] ${ic}`); }
   if (isMonsterImpact(card)) parts.push(`[มอนสเตอร์ไม้ตาย] ลงสนามได้เฉพาะ Impact Call ใน Final Phase (เทิร์นละ 1 ใบ · นับเป็นการร่าย Impact) โจมตีได้ทั้งใน Attack Phase และ Final Phase`);
   if (canTransform(card)) parts.push(`[Transform] จ่าย ${transformCostLabel(card)} เพื่อแปลงเป็นไอเทม (ใช้ได้จากมือหรือบนสนาม)`);
-  if ((card.callSoulFromDeck ?? 0) > 0) parts.push(`นำการ์ดบนเด็ค ${card.callSoulFromDeck} ใบเข้า Soul ของการ์ดนี้`);
+  if (card.callSoulAny) parts.push(`Soul Charge กี่ใบก็ได้: ตอนลงสนาม นำการ์ดบนเด็คกี่ใบก็ได้${(card.callSoulMax ?? 0) > 0 ? ` (สูงสุด ${card.callSoulMax} ใบ)` : ""}เข้า Soul ของการ์ดนี้`);
+  else if ((card.callSoulFromDeck ?? 0) > 0) parts.push(`นำการ์ดบนเด็ค ${card.callSoulFromDeck} ใบเข้า Soul ของการ์ดนี้`);
   return parts.join(" และ ");
 }
 
@@ -241,6 +243,7 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "Counterattack", skill: { trigger: "continuous", effects: [{ type: "counterattack", value: 1 }] } },
   { label: "ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้", skill: { trigger: "continuous", effects: [{ type: "indestructible", value: 1 }] } },
   { label: "ไม่สามารถถูกยกเลิกความสามารถได้", skill: { trigger: "continuous", effects: [{ type: "unnullifiable", value: 1 }] } },
+  { label: "ตราบที่การ์ดนี้อยู่ในสนาม เราไม่แพ้ด้วยอะไรทั้งสิ้น", skill: { trigger: "continuous", effects: [{ type: "cannotLose", value: 1 }] } },
   { label: "Soulguard", skill: { trigger: "continuous", effects: [{ type: "soulguard", value: 1 }] } },
   { label: "Lifelink 1 (ตายแล้วโดนดาเมจ)", skill: { trigger: "continuous", effects: [{ type: "lifelink", value: 1 }] } },
   { label: "ร่าย: ถ้ามีการ์ด X ในสนาม → เลือกการ์ดจากมือ/สุสานเข้า Soul 1", skill: { trigger: "onCast", effects: [{ type: "requireOnField", value: 1, refName: "" }, { type: "chooseAddSoul", value: 1, soulSrc: "handDrop" }] } },

@@ -85,10 +85,27 @@ function log(g: GameState, msg: string) {
   g.log = [...g.log, msg].slice(-80);
 }
 
-function checkWin(g: GameState) {
+// การ์ดบนสนามที่ทำให้ฝั่งนี้ "ไม่แพ้ด้วยอะไรทั้งสิ้น" (ความสามารถ cannotLose — ถ้าถูก Nullify จะไม่มีผล) คืนชื่อการ์ดใบแรกที่เจอ
+function loseProofBy(g: GameState, side: Side): string | null {
+  const p = g[side];
+  for (const fc of [...p.monsters, ...(p.item ? [p.item] : [])]) {
+    const c = cardOfFc(fc);
+    if (c && hasKeywordActive(fc, c, "cannotLose")) return c.name;
+  }
+  return null;
+}
+
+// quiet = ตรวจเงียบ ๆ (ตอนคำนวณสนามใหม่ — เผื่อการ์ดที่กันแพ้ออกจากสนามขณะ Life เป็น 0 จะแพ้ทันที)
+function checkWin(g: GameState, quiet = false) {
   if (g.winner) return;
-  if (g.host.life <= 0) { g.winner = "guest"; log(g, "ผู้สร้างห้อง แพ้! Life เหลือ 0"); }
-  else if (g.guest.life <= 0) { g.winner = "host"; log(g, "ผู้เข้าร่วม แพ้! Life เหลือ 0"); }
+  for (const [side, label] of [["host", "ผู้สร้างห้อง"], ["guest", "ผู้เข้าร่วม"]] as [Side, string][]) {
+    if (g[side].life > 0) continue;
+    const by = loseProofBy(g, side);
+    if (by) { if (!quiet) log(g, `${label} Life เหลือ 0 แต่ไม่แพ้ — ${by} ทำให้ไม่แพ้ด้วยอะไรทั้งสิ้น!`); continue; }
+    g.winner = other(side);
+    log(g, `${label} แพ้! Life เหลือ 0`);
+    return;
+  }
 }
 
 function syncGauge(p: PlayerState) {
@@ -97,6 +114,8 @@ function syncGauge(p: PlayerState) {
 
 function deckOut(g: GameState, side: Side) {
   if (g.winner || !g.rules.deckOutLose) return;
+  const by = loseProofBy(g, side);
+  if (by) { log(g, `${nameOf(side)} เด็คหมด แต่ไม่แพ้ — ${by} ทำให้ไม่แพ้ด้วยอะไรทั้งสิ้น!`); return; }
   g.winner = other(side);
   log(g, `${nameOf(side)} เด็คหมด! แพ้ทันที`);
 }
@@ -1396,9 +1415,16 @@ function takeCallRequires(p: PlayerState, uids: string[]): string[] {
   return taken;
 }
 
+// จำนวนการ์ดสูงสุดที่เลือกนำเข้า Soul ได้ตอนลงการ์ดแบบ Soul Charge กี่ใบก็ได้ (0 ถ้าการ์ดไม่ใช่แบบนี้)
+export function callSoulCap(g: GameState, side: Side, card: Card): number {
+  if (!card.callSoulAny) return 0;
+  const max = (card.callSoulMax ?? 0) > 0 ? (card.callSoulMax as number) : Infinity;
+  return Math.max(0, Math.min(g[side].deck.length, max));
+}
+
 // ตรวจเงื่อนไขการลงสนาม (ช่อง / การ์ดเงื่อนไข / Size / เด็คสำหรับ Call Cost) — ใช้ร่วมกันทั้งการลงปกติและ Impact Call
 type CallPlan = { absorbUids: string[]; soulN: number };
-function checkCall(g: GameState, side: Side, card: Card, position: number, ignoreSize?: boolean): string | CallPlan {
+function checkCall(g: GameState, side: Side, card: Card, position: number, ignoreSize?: boolean, soulChoice?: number): string | CallPlan {
   const p = g[side];
   // ต้องมีการ์ดที่กำหนด (callRequires) บนสนามก่อน ลงแล้วการ์ดเหล่านั้นเข้า Soul ของการ์ดนี้
   const reqNames = (card.callRequires ?? []).map(n => n.trim()).filter(Boolean);
@@ -1418,9 +1444,16 @@ function checkCall(g: GameState, side: Side, card: Card, position: number, ignor
   if (!ignoreSize && callSize > 0 && currentSize + callSize > g.rules.maxSize)
     return `Size เกิน: ในสนามมี Size รวม ${currentSize} + ${card.name} (Size ${callSize}) = ${currentSize + callSize} เกินขีดจำกัด ${g.rules.maxSize}`;
 
-  const soulN = Math.max(0, card.callSoulFromDeck ?? 0);
-  if (soulN > 0 && p.deck.length < soulN)
+  let soulN = Math.max(0, card.callSoulFromDeck ?? 0);
+  if (card.callSoulAny) {
+    // Soul Charge กี่ใบก็ได้: ผู้เล่นเลือกจำนวน (0 ถึงเพดาน) — ไม่เลือก = 0 ใบ
+    const cap = callSoulCap(g, side, card);
+    const want = Math.max(0, Math.floor(soulChoice ?? 0));
+    if (want > cap) return `Soul Charge ได้ไม่เกิน ${cap} ใบ (เด็คเหลือ ${p.deck.length} ใบ${(card.callSoulMax ?? 0) > 0 ? ` · เพดานของการ์ดนี้ ${card.callSoulMax}` : ""})`;
+    soulN = want;
+  } else if (soulN > 0 && p.deck.length < soulN) {
     return `เด็คไม่พอสำหรับ Call Cost: ต้องนำการ์ดบนเด็ค ${soulN} ใบเข้า Soul แต่เด็คเหลือ ${p.deck.length} ใบ`;
+  }
   return { absorbUids, soulN };
 }
 
@@ -1463,7 +1496,7 @@ function placeCalled(g: GameState, side: Side, cardId: string, card: Card, posit
 
 // ลงมอนสเตอร์ปกติใน Main Phase — มอนสเตอร์ไม้ตายลงด้วยวิธีนี้ไม่ได้ (ต้อง Impact Call ใน Final Phase)
 // byEffect = ถูกเอฟเฟกต์เรียกลงสนาม (ข้ามข้อจำกัดของมอนสเตอร์ไม้ตาย ลงได้ทุกเฟสและไม่จำกัดจำนวน; ใช้กับโหมด Sandbox ด้วย)
-export function callMonster(state: GameState, side: Side, handIndex: number, position: number, opts?: { ignoreSize?: boolean; byEffect?: boolean }): Result {
+export function callMonster(state: GameState, side: Side, handIndex: number, position: number, opts?: { ignoreSize?: boolean; byEffect?: boolean; soulN?: number }): Result {
   const card0 = getCard(state[side].hand[handIndex]);
   if (card0 && isMonsterImpact(card0) && !opts?.byEffect)
     return { state, ok: false, msg: `${card0.name} เป็นมอนสเตอร์ไม้ตาย — ลงใน Main Phase ไม่ได้ ต้อง Impact Call ใน Final Phase (เทิร์นละ 1 ใบ)` };
@@ -1475,7 +1508,7 @@ export function callMonster(state: GameState, side: Side, handIndex: number, pos
   const card = cardId ? getCard(cardId) : undefined;
   if (!card) return { state, ok: false, msg: "ไม่พบการ์ดใบนี้ในมือ" };
   if (card.type !== "Monster") return { state, ok: false, msg: `${card.name} ไม่ใช่มอนสเตอร์ จึงลงช่องมอนสเตอร์ไม่ได้` };
-  const plan = checkCall(g, side, card, position, opts?.ignoreSize);
+  const plan = checkCall(g, side, card, position, opts?.ignoreSize, opts?.soulN);
   if (typeof plan === "string") return { state, ok: false, msg: plan };
 
   const costErr = payCost(g, side, card);
@@ -1488,7 +1521,7 @@ export function callMonster(state: GameState, side: Side, handIndex: number, pos
 
 // Impact Call (มอนสเตอร์ไม้ตาย): ทำได้เฉพาะ Final Phase เทิร์นละ 1 ใบ ตามกติกาการลงมอนสเตอร์ทุกอย่าง (Call Cost / Size / ช่อง)
 // และนับเป็นการร่าย Impact ด้วย — ฝั่งตรงข้ามใช้ Counter ตอบโต้ได้ ถ้าถูกยกเลิกการ์ดจะลงสุสาน (ค่าใช้จ่ายที่จ่ายไปแล้วไม่คืน)
-export function impactCall(state: GameState, side: Side, handIndex: number, position: number, opts?: { ignoreSize?: boolean; free?: boolean }): Result {
+export function impactCall(state: GameState, side: Side, handIndex: number, position: number, opts?: { ignoreSize?: boolean; free?: boolean; soulN?: number }): Result {
   const card0 = getCard(state[side].hand[handIndex]);
   if (!card0) return { state, ok: false, msg: "ไม่พบการ์ดใบนี้ในมือ" };
   if (!isMonsterImpact(card0)) return { state, ok: false, msg: `${card0.name} ไม่ใช่มอนสเตอร์ไม้ตาย` };
@@ -1502,7 +1535,7 @@ export function impactCall(state: GameState, side: Side, handIndex: number, posi
   const cardId = p.hand[handIndex];
   const card = getCard(cardId)!;
   if (cardLimitReached(g, side, card)) return { state, ok: false, msg: cardLimitMsg(card) };
-  const plan = checkCall(g, side, card, position, opts?.ignoreSize);
+  const plan = checkCall(g, side, card, position, opts?.ignoreSize, opts?.soulN);
   if (typeof plan === "string") return { state, ok: false, msg: plan };
   const costErr = payCost(g, side, card);
   if (costErr) return { state, ok: false, msg: `Impact Call ${card.name} ไม่ได้ — ${costErr}` };
@@ -1513,7 +1546,7 @@ export function impactCall(state: GameState, side: Side, handIndex: number, posi
   log(g, `${nameOf(side)} Impact Call ${card.name}! (นับเป็นการร่าย Impact)`);
   fx(g, { k: "cast", side, cardId, label: "IMPACT!" });
   // เปิดจังหวะ Counter ให้ฝั่งตรงข้ามก่อนการ์ดลงสนาม (เหมือนการร่าย Impact)
-  g.spellWindow = { casterSide: side, cardId, negated: false, impactCall: { position, ignoreSize: opts?.ignoreSize } };
+  g.spellWindow = { casterSide: side, cardId, negated: false, impactCall: { position, ignoreSize: opts?.ignoreSize, soulN: opts?.soulN } };
   if (g.rules.enableCounter && counterOptions(g, other(side)).length > 0) {
     log(g, `รอ ${nameOf(other(side))} เลือกว่าจะใช้ Counter กับ Impact Call ${card.name} หรือไม่...`);
     return { state: g, ok: true, msg: "รอ Counter" };
@@ -1590,6 +1623,10 @@ function noteAura(t: FieldCard, stat: StatSrc["stat"], v: number, label: string)
 }
 
 export function recalcAuras(g: GameState) {
+  recalcAurasCore(g);
+  checkWin(g, true); // การ์ดที่กันแพ้ออกจากสนาม/ถูก Nullify ขณะ Life เป็น 0 → แพ้ทันที
+}
+function recalcAurasCore(g: GameState) {
   (["host", "guest"] as Side[]).forEach(side => {
     const p = g[side];
     // soulGrant: การ์ดใน Soul ที่ระบุว่าให้ความสามารถแก่เจ้าของโซล (ชื่อเจ้าของโซลตรงกับ targetName หรือว่าง = ทุกใบ)
@@ -2526,7 +2563,7 @@ function resolveSpell(g: GameState) {
       log(g, `Impact Call ${card.name} ถูกยกเลิก — การ์ดลงสุสาน`);
       return;
     }
-    const plan = checkCall(g, w.casterSide, card, w.impactCall.position, w.impactCall.ignoreSize);
+    const plan = checkCall(g, w.casterSide, card, w.impactCall.position, w.impactCall.ignoreSize, w.impactCall.soulN);
     if (typeof plan === "string") {
       p.dropZone.push(w.cardId);
       log(g, `Impact Call ${card.name} ลงสนามไม่สำเร็จ (${plan}) — การ์ดลงสุสาน`);

@@ -341,8 +341,26 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
 
               {editing.type === "Monster" && (
                 <div>
-                  <label className="text-sm text-slate-400">Call Cost แบบ Soul: นำการ์ดบนเด็คเข้า Soul ของการ์ดนี้ตอนลงสนาม (0 = ไม่ใช้)</label>
-                  <input type="number" min={0} max={9} value={editing.callSoulFromDeck ?? 0} onChange={e => setEditing({ ...editing, callSoulFromDeck: Math.max(0, parseInt(e.target.value) || 0) })} className="w-24 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mt-1 focus:border-cyan-500 outline-none" />
+                  <label className="text-sm text-slate-400">Call Cost แบบ Soul Charge: นำการ์ดบนเด็คเข้า Soul ของการ์ดนี้ตอนลงสนาม</label>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mt-1">
+                    <label className="flex items-center gap-2 text-sm text-slate-200 cursor-pointer">
+                      <input type="checkbox" checked={!!editing.callSoulAny}
+                        onChange={e => setEditing(e.target.checked ? { ...editing, callSoulAny: true } : { ...editing, callSoulAny: undefined, callSoulMax: undefined })} />
+                      กี่ใบก็ได้ (ผู้เล่นเลือกจำนวนเองตอนลง)
+                    </label>
+                    {editing.callSoulAny ? (
+                      <label className="flex items-center gap-2 text-sm text-slate-300">เพดานสูงสุด
+                        <input type="number" min={0} max={40} value={editing.callSoulMax ?? 0} onChange={e => setEditing({ ...editing, callSoulMax: Math.max(0, parseInt(e.target.value) || 0) })} className="w-20 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 focus:border-cyan-500 outline-none" />
+                        <span className="text-[11px] text-slate-500">(0 = ไม่จำกัด ตามจำนวนการ์ดในเด็ค)</span>
+                      </label>
+                    ) : (
+                      <label className="flex items-center gap-2 text-sm text-slate-300">จำนวนตายตัว
+                        <input type="number" min={0} max={9} value={editing.callSoulFromDeck ?? 0} onChange={e => setEditing({ ...editing, callSoulFromDeck: Math.max(0, parseInt(e.target.value) || 0) })} className="w-24 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 focus:border-cyan-500 outline-none" />
+                        <span className="text-[11px] text-slate-500">(0 = ไม่ใช้)</span>
+                      </label>
+                    )}
+                  </div>
+                  {editing.callSoulAny && <div className="text-[11px] text-slate-500 mt-1">ตอนลงสนาม เกมจะถามผู้เล่นว่าจะนำการ์ดจากบนเด็คเข้า Soul กี่ใบ (0 ถึงเพดาน) · ใช้ร่วมกับเอฟเฟกต์ที่นับจำนวน Soul ได้ · ลงด้วยเอฟเฟกต์/จากสุสานโดยไม่จ่าย Call Cost จะไม่ถาม (ใส่ 0 ใบ)</div>}
                 </div>
               )}
 

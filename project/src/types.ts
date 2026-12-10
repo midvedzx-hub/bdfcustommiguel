@@ -47,6 +47,7 @@ export type AutoEffectType =
   | "lifelink"                // เมื่อการ์ดนี้ตาย (ถูกทำลาย) เจ้าของโดนดาเมจเท่าค่านี้
   | "ignoreCenter"            // ตีผู้เล่นได้แม้ศัตรูมีมอนสเตอร์กลาง
   | "indestructibleBattle"    // ไม่ถูกทำลายจากการต่อสู้
+  | "cannotLose"              // ตราบที่การ์ดนี้อยู่ในสนาม เราจะไม่แพ้ด้วยอะไรทั้งสิ้น (Life เหลือ 0 / เด็คหมด) — ถูก Nullify แล้วจะไม่มีผล
   | "indestructible"          // ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้ (เอฟเฟกต์ทำลาย / Counter / Counterattack — ไม่รวมการต่อสู้ ใช้ Battle Proof) — ถูก Nullify แล้วจะไม่มีผล
   | "unnullifiable"           // ไม่สามารถถูกยกเลิกความสามารถ (Nullify) ได้
   | "negateAttack"            // (Counter) ยกเลิกการโจมตีนั้น
@@ -129,6 +130,7 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "lifelink", label: "Lifelink (ตายแล้วเจ้าของโดนดาเมจ)", hint: "ดาเมจที่เจ้าของโดนตอนการ์ดนี้ตาย" },
   { value: "ignoreCenter", label: "ตีผู้เล่นได้แม้มีมอนกลาง", hint: "ใส่ 1" },
   { value: "indestructibleBattle", label: "ไม่ถูกทำลายจากการต่อสู้", hint: "ใส่ 1" },
+  { value: "cannotLose", label: "ตราบที่การ์ดนี้อยู่ในสนาม เราจะไม่แพ้ด้วยอะไรทั้งสิ้น", hint: "ใส่ 1" },
   { value: "indestructible", label: "ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้", hint: "ใส่ 1" },
   { value: "unnullifiable", label: "ไม่สามารถถูกยกเลิกความสามารถได้", hint: "ใส่ 1" },
   { value: "negateAttack", label: "[Counter] ยกเลิกการโจมตี", hint: "ใส่ 1" },
@@ -231,6 +233,7 @@ export const SOUL_GRANT_KEYWORDS: { value: AutoEffectType; label: string }[] = [
   { value: "soulguard", label: "Soulguard" },
   { value: "ignoreCenter", label: "ตีผู้เล่นได้แม้มีมอนกลาง" },
   { value: "indestructibleBattle", label: "ไม่ถูกทำลายจากการต่อสู้" },
+  { value: "cannotLose", label: "ไม่แพ้ด้วยอะไรทั้งสิ้น (ตราบที่การ์ดอยู่ในสนาม)" },
   { value: "indestructible", label: "ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้" },
   { value: "unnullifiable", label: "ไม่สามารถถูกยกเลิกความสามารถได้" },
   { value: "move", label: "Move" },
@@ -300,6 +303,8 @@ export interface Card {
   limitPerTurn?: number; // ใช้การ์ดชื่อนี้ได้กี่ครั้งต่อเทิร์น (ร่ายเวท / ใช้ Counter; นับรวมทุกใบชื่อเดียวกัน; ไม่ระบุหรือ 0 = ไม่จำกัด)
   callRequires?: string[]; // ต้องมีการ์ดชื่อเหล่านี้บนสนามของเราก่อนจึงลงการ์ดนี้ได้ และเมื่อลงแล้วการ์ดเหล่านั้นทั้งหมดจะเข้า Soul ของการ์ดนี้
   buddyPartners?: string[]; // ชื่อการ์ดที่อยู่ในช่องบัดดี้ร่วมกับการ์ดนี้ได้ (เช่น บัดดี้ 2-4 ตัว) — ถ้าการ์ดนี้เป็น Buddy ของเด็ค ตัวเหล่านี้ใส่ช่องบัดดี้ร่วมกันได้
+  callSoulAny?: boolean;  // Call Cost แบบ Soul Charge "กี่ใบก็ได้": ผู้เล่นเลือกจำนวนการ์ดบนเด็ค (0 ถึงสูงสุด) ที่จะนำเข้า Soul ตอนลงสนาม (ใช้แทนค่าคงที่ callSoulFromDeck)
+  callSoulMax?: number;   // เพดานของ callSoulAny (0/ไม่ใส่ = ไม่จำกัด ตามจำนวนการ์ดในเด็ค)
   callSoulFromDeck?: number; // Call Cost: นำการ์ดบนเด็ค N ใบเข้าโซลตอนลงสนาม
 }
 
@@ -353,7 +358,7 @@ export interface CustomKeyword {
   help?: string;
 }
 
-export interface SpellWindow { casterSide: "host" | "guest"; cardId: string; negated: boolean; impactCall?: { position: number; ignoreSize?: boolean } } // impactCall = กำลัง Impact Call มอนสเตอร์ไม้ตาย (การ์ดยังไม่ลงสนาม รอผ่านจังหวะ Counter)
+export interface SpellWindow { casterSide: "host" | "guest"; cardId: string; negated: boolean; impactCall?: { position: number; ignoreSize?: boolean; soulN?: number } } // impactCall = กำลัง Impact Call มอนสเตอร์ไม้ตาย (การ์ดยังไม่ลงสนาม รอผ่านจังหวะ Counter)
 export interface PendingLook {
   side: "host" | "guest";
   cardId: string;          // การ์ดที่ใช้ความสามารถนี้

@@ -12,7 +12,7 @@ import { explainFc , setPlayerNames, nameOf } from "@/game/engine";
 import { keywordValue,
   createInitialState, setCardCache, setCardSizeCache, getCard, registerCards, setCardImage,
   callMonster, impactCall, castSpell, equipItem, setCard, moveMonster, declareAttack, endTurn, drawPhase, chargeAndDraw,
-  goToAttack, goToFinal, mulligan, freeCallPositions, resolveFreeCall, zoneCallOptions, resolveZoneCall, transformCard, legalTargets, statsOf, counterOptions, callSelfSlots, impactCastProblem, effCostCard, soulCallOffers, useSoulCall, counterCardOf, counterAct, counterExtraCostLabel, handPlayability, counterBlockedHand, counterHandCost, counterSkillLabel, freeCounterOptions, useCounterAnytime,
+  goToAttack, goToFinal, mulligan, callSoulCap, freeCallPositions, resolveFreeCall, zoneCallOptions, resolveZoneCall, transformCard, legalTargets, statsOf, counterOptions, callSelfSlots, impactCastProblem, effCostCard, soulCallOffers, useSoulCall, counterCardOf, counterAct, counterExtraCostLabel, handPlayability, counterBlockedHand, counterHandCost, counterSkillLabel, freeCounterOptions, useCounterAnytime,
   passCounter, maxAttacks, hasKeyword, changeLife, addGauge, addLog, POSITION_NAMES,
   sandboxMoveCard, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
   sandboxAdjustStat, sandboxAdjustSize, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
@@ -480,6 +480,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [pmVer, playmatTick] = useState(0); // ธีมสนามของเรา (ตกแต่ง) เปลี่ยนแล้ววาดใหม่ + ส่งให้เพื่อน
   const [peerMat, setPeerMat] = useState<PlaymatSettings | null>(null); // ธีมสนามที่เพื่อนตั้ง (รับมา)
   useEffect(() => subscribePlaymat(() => playmatTick(n => n + 1)), []);
+  const [soulAsk, setSoulAsk] = useState<{ i: number; pos: number; cap: number; n: number } | null>(null); // ถามจำนวน Soul Charge (กี่ใบก็ได้) ก่อนลงสนาม
   const [soulTarget, setSoulTarget] = useState<string | null>(null); // เลือกการ์ดที่จะรับ Soul แล้ว (ขั้นที่ 2: เลือกใบจากมือ/สุสาน)
   const [soulPicks, setSoulPicks] = useState<SoulPick[]>([]);
   const [statTip, setStatTip] = useState<{ uid: string; stat: "power" | "defense" | "critical" | "size"; x: number; y: number } | null>(null); // ป้ายอธิบายที่มาของตัวเลขสถานะ
@@ -986,7 +987,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   }, [mode, game]);
 
   /* ---------------- Actions ---------------- */
-  const tryCall = (i: number, pos: number) => {
+  const tryCall = (i: number, pos: number, soulN?: number) => {
     const c = cardOf(me.hand[i] ?? "");
     // มอนสเตอร์ที่มี Counter "คอลจากมือ": นอก Main Phase ของเรา (เช่น Attack Phase / เทิร์นคู่ต่อสู้) ลงด้วย Counter ได้ทุกเฟส
     if (c && callSelfEffect(c) && !(isMyTurn && game.phase === "main" && !busy)) {
@@ -994,11 +995,16 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       if (!o) { setNotice({ title: "Counter ไม่ได้", msg: "ใช้ Counter คอลมอนสเตอร์ตอนนี้ไม่ได้ (เช่น เกจ/Life ไม่พอ ไม่มีช่องว่าง Size เกิน หรือกำลังรอเลือกอยู่)" }); setHandSel(null); return; }
       requestCounter({ ...o, position: pos }, true); setHandSel(null); return;
     }
+    // Call Cost แบบ Soul Charge กี่ใบก็ได้: ถามจำนวนก่อน (ไม่ถามในโหมด Sandbox)
+    if (c?.callSoulAny && soulN === undefined && !sandbox) {
+      const cap = callSoulCap(game, mySide, c);
+      if (cap > 0) { setSoulAsk({ i, pos, cap, n: 0 }); return; }
+    }
     if (isMonsterImpact(c)) {
       // มอนสเตอร์ไม้ตาย: Main Phase ลงไม่ได้ ต้อง Impact Call ใน Final Phase (Sandbox ลงด้วยมือได้เหมือนถูกเอฟเฟกต์เรียก)
-      if (game.phase === "final") act("Impact Call ไม่ได้", s => impactCall(s, mySide, i, pos, { ignoreSize: sandbox, free: sandbox }));
-      else act("ลงมอนสเตอร์ไม่ได้", s => callMonster(s, mySide, i, pos, { ignoreSize: sandbox, byEffect: sandbox }));
-    } else act("ลงมอนสเตอร์ไม่ได้", s => callMonster(s, mySide, i, pos, { ignoreSize: sandbox }));
+      if (game.phase === "final") act("Impact Call ไม่ได้", s => impactCall(s, mySide, i, pos, { ignoreSize: sandbox, free: sandbox, soulN }));
+      else act("ลงมอนสเตอร์ไม่ได้", s => callMonster(s, mySide, i, pos, { ignoreSize: sandbox, byEffect: sandbox, soulN }));
+    } else act("ลงมอนสเตอร์ไม่ได้", s => callMonster(s, mySide, i, pos, { ignoreSize: sandbox, soulN }));
     setHandSel(null);
   };
   const tryCast = (i: number) => { act("ร่ายไม่ได้", s => castSpell(s, mySide, i)); setHandSel(null); };
@@ -1897,6 +1903,36 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               : <div className="flex-1 text-center text-sm text-slate-400 py-2.5">เลือกการ์ดด้านบนก่อน</div>}
           </div>
           <button onClick={() => act("ผิดพลาด", st => resolveZoneCall(st, mySide, null))} className="w-full py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ไม่คอล / จบการเลือก</button>
+        </div>
+      </div>
+    );
+  }
+
+  function renderSoulAskModal() {
+    if (!soulAsk) return null;
+    const c = cardOf(me.hand[soulAsk.i] ?? "");
+    if (!c) return null;
+    const { cap, n } = soulAsk;
+    const set = (v: number) => setSoulAsk(a => a ? { ...a, n: Math.max(0, Math.min(cap, v)) } : a);
+    const quick = Array.from(new Set([0, 1, 2, 3, cap].filter(v => v <= cap)));
+    return (
+      <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+        <div className="bg-slate-900 text-slate-100 border-2 border-violet-400 rounded-2xl p-5 max-w-sm w-full">
+          <h3 className="font-display text-xl font-bold text-violet-300 mb-1">Soul Charge กี่ใบก็ได้</h3>
+          <p className="text-sm text-slate-300 mb-4">ลง {c.name}: เลือกจำนวนการ์ดบนเด็คที่จะนำเข้า Soul (เด็คเหลือ {me.deck.length} ใบ{(c.callSoulMax ?? 0) > 0 ? ` · เพดาน ${c.callSoulMax}` : ""})</p>
+          <div className="flex items-center justify-center gap-4 mb-3">
+            <button onClick={() => set(n - 1)} className="w-10 h-10 rounded-full bg-slate-700 hover:bg-slate-600 text-xl font-bold">−</button>
+            <div className="text-4xl font-display font-bold w-16 text-center text-violet-300">{n}</div>
+            <button onClick={() => set(n + 1)} className="w-10 h-10 rounded-full bg-slate-700 hover:bg-slate-600 text-xl font-bold">+</button>
+          </div>
+          <input type="range" min={0} max={cap} value={n} onChange={e => set(parseInt(e.target.value))} className="w-full accent-violet-400 mb-3" />
+          <div className="flex flex-wrap gap-2 justify-center mb-4">
+            {quick.map(v => <button key={v} onClick={() => set(v)} className={`px-3 py-1 rounded-lg border text-sm ${n === v ? "bg-violet-600 border-violet-300" : "bg-slate-800 border-slate-600 hover:border-violet-400"}`}>{v === cap && v > 3 ? `สูงสุด (${v})` : v}</button>)}
+          </div>
+          <div className="flex gap-2">
+            <button onClick={() => setSoulAsk(null)} className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ยกเลิก</button>
+            <button onClick={() => { const a = soulAsk; setSoulAsk(null); tryCall(a.i, a.pos, a.n); }} className="flex-1 py-2.5 bg-violet-600 hover:bg-violet-500 rounded-xl font-bold">ลงสนาม (Soul {n} ใบ)</button>
+          </div>
         </div>
       </div>
     );
@@ -2901,6 +2937,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       {renderCounterModal()}
       {renderFreeCounterModal()}
       {renderFreeCallModal()}
+      {renderSoulAskModal()}
       {renderZoneCallModal()}
       {mode === "multiplayer" && <ChatPanel messages={chat} peerName={peerName || "เพื่อน"} myName={myName || "คุณ"} onSend={sendChat} />}
       {oppZoneCall && !game.winner && (
