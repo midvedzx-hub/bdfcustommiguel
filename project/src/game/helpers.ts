@@ -167,6 +167,8 @@ export function skillLines(card: Card): string[] {
   if (card.limitPerTurn && card.limitPerTurn > 0) lines.push(`ใช้ได้ ${Math.floor(card.limitPerTurn)} ครั้งต่อเทิร์น (นับรวมการ์ดชื่อเดียวกัน)`);
   const req = (card.callRequires ?? []).map(n => n.trim()).filter(Boolean);
   if (req.length > 0) lines.push(`【เงื่อนไขการลง】ต้องมี ${req.map(n => `“${n}”`).join(" และ ")} บนสนามก่อน เมื่อลงแล้วนำการ์ดเหล่านั้นเข้า Soul`);
+  const choiceSeen: Record<string, number> = {}; // กลุ่มตัวเลือก: นับลำดับในกลุ่ม (①②③...)
+  const CIRCLED = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
   card.autoSkills?.forEach(sk => {
     const allKeywords = sk.effects.every(e => e.type in KEYWORDS || e.type === "kw");
     // การ์ดเก่าที่ใส่คีย์เวิร์ดไว้ก่อนมีช่องคำอธิบาย: ดึงคำอธิบายล่าสุดจากคีย์เวิร์ดที่บันทึกไว้ตามชื่อ
@@ -194,8 +196,23 @@ export function skillLines(card: Card): string[] {
     const proofStr = sk.nullifyProof ? " (ความสามารถนี้ไม่สามารถถูกยกเลิกได้)" : "";
     const body = usesStr + costStr + sk.effects.map(e => effectText(e) + (e.type === "condBuff" && sk.trigger !== "continuous" ? " จนจบเทิร์น" : "")).join("、");
     const helpStr = (help ? ` — ${help}` : "") + proofStr;
-    if (sk.name) lines.push(`【${sk.name}】${sk.trigger === "continuous" ? "" : `${trig}${timing}: `}${body}${helpStr}`);
-    else lines.push(`【${trig}】${timing ? timing.trim() + " " : ""}${body}${helpStr}`);
+    let line = sk.name
+      ? `【${sk.name}】${sk.trigger === "continuous" ? "" : `${trig}${timing}: `}${body}${helpStr}`
+      : `【${trig}】${timing ? timing.trim() + " " : ""}${body}${helpStr}`;
+    if (sk.choiceGroup !== undefined) {
+      // สกิลในกลุ่มตัวเลือก: ขึ้นหัวข้อ "เลือกใช้ 1 อย่าง" ก่อนตัวเลือกแรกของกลุ่ม
+      const key = `${sk.trigger}:${sk.choiceGroup}`;
+      const idx = choiceSeen[key] ?? 0;
+      choiceSeen[key] = idx + 1;
+      const members = card.autoSkills!.filter(x => x.trigger === sk.trigger && x.choiceGroup === sk.choiceGroup);
+      if (members.length > 1) {
+        if (idx === 0) lines.push(`【${trig}】เลือกใช้ความสามารถ 1 อย่างจากต่อไปนี้:`);
+        const label = sk.choiceLabel?.trim();
+        const bodyOnly = line.replace(/^【[^】]*】\s*/, "");
+        line = `${CIRCLED[idx] ?? `(${idx + 1})`} ${label ? `${label}: ` : ""}${bodyOnly}`;
+      }
+    }
+    lines.push(line);
   });
   return lines;
 }

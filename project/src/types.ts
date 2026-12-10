@@ -273,6 +273,8 @@ export interface AutoSkill {
   cost?: CounterCost;     // ใช้กับ Counter / Counter Act: ต้องจ่ายเกจ / Life เพิ่มเพื่อใช้
   maxPerTurn?: number;    // Counter 【Act】: ใช้ได้กี่ครั้งต่อเทิร์น (ไม่ระบุ = 1, 0 = ไม่จำกัด)
   nullifyProof?: boolean; // สกิลนี้ไม่สามารถถูกยกเลิก (Nullify) ได้ — แม้การ์ดถูก Nullify สกิลนี้ยังทำงาน
+  choiceGroup?: number;   // กลุ่มตัวเลือก (1, 2, ...): สกิลที่ทริกเกอร์เดียวกันและอยู่กลุ่มเดียวกัน = "เลือกใช้ 1 อย่าง" ตอนทำงานผู้เล่นเลือกว่าจะใช้อันไหน ที่เหลือไม่ทำงาน
+  choiceLabel?: string;   // ชื่อตัวเลือก (แสดงบนปุ่มเลือกและบนการ์ด)
 }
 
 export interface Card {
@@ -390,6 +392,7 @@ export interface PendingTarget {
   candidates: string[];    // uid ของมอนสเตอร์ศัตรูที่เลือกได้
   cont: { skills: AutoSkill[]; fcUid?: string } | null; // เอฟเฟกต์ที่เหลือหลังเลือกเสร็จ
   resumeCounter?: boolean;
+  choice?: { options: { label: string; skill: AutoSkill }[]; fcUid?: string }; // ถ้ามี = รอผู้เล่น "เลือกความสามารถ 1 อย่าง" (ไม่ใช่เลือกเป้าหมาย; candidates ว่าง)
   noStand?: boolean;       // ตัวที่เลือกจะถูกห้าม Stand ด้วย
   noStandMode?: "turn" | "next";
 }

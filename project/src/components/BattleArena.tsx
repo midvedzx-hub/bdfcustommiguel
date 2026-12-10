@@ -18,7 +18,7 @@ import { keywordValue,
   sandboxAdjustStat, sandboxAdjustSize, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
   maskForSpectator, collectPublicCardIds,
   type AttackTarget, type CounterOption, type Result,
-  setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, targetEffectLabel,
+  setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
 } from "@/game/engine";
 import { getFlags, getCards, getDecks } from "@/storage";
 import { FlagInfoDialog } from "@/components/FlagInfo";
@@ -278,6 +278,7 @@ export function botStep(s: GameState): GameState {
   if (s.pendingTarget) {
     if (s.pendingTarget.side === "host") return s; // รอมนุษย์เลือกเป้าหมาย
     const pt = s.pendingTarget;
+    if (pt.choice) return resolveModeChoice(s, "guest", Math.floor(Math.random() * pt.choice.options.length)).state; // บอทสุ่มเลือกความสามารถ
     const order = [1, 0, 2]; // บอทเลือกเป้าหมายจากช่องกลางก่อน
     const picks = s.host.monsters.filter(m => pt.candidates.includes(m.uid))
       .sort((a, b) => order.indexOf(a.position) - order.indexOf(b.position)).slice(0, Math.min(pt.n, pt.candidates.length)).map(m => m.uid);
@@ -530,10 +531,10 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   useEffect(() => { setTargetSel([]); }, [game.pendingTarget?.cardId, game.pendingTarget?.effType, game.pendingTarget?.candidates.join(",")]);
   const busy = !!game.battle || !!sw || !!game.pendingLook || !!game.pendingSoul || !!game.pendingTarget || !!game.pendingFreeCall || !!game.pendingZoneCall;
   // Final Phase: มีเฉพาะมอนสเตอร์ไม้ตายที่ Stand อยู่เท่านั้นที่โจมตีได้
-  const finalAttack = isMyTurn && game.phase === "final" && !busy && me.monsters.some(m => m.state === "stand" && isMonsterImpact(cardOfFc(m)));
+  const finalAttack = isMyTurn && game.phase === "final" && !busy && me.monsters.some(m => m.state === "stand" && (sandbox || isMonsterImpact(cardOfFc(m))));
   const canAttackNow = isMyTurn && !busy && (game.phase === attackPhaseName || finalAttack);
   const canAtk = (fc: { state: string; cardId: string }, isItem = false) =>
-    canAttackNow && fc.state === "stand" && (game.phase !== "final" || (!isItem && isMonsterImpact(getCard(fc.cardId))));
+    canAttackNow && fc.state === "stand" && (game.phase !== "final" || sandbox || (!isItem && isMonsterImpact(getCard(fc.cardId))));
   const canPlayNow = isMyTurn && game.phase === "main" && !busy;
   const canImpactCallNow = isMyTurn && game.phase === "final" && !busy;
   // Move: ตอนเริ่ม Attack Phase ของทั้งสองฝั่ง ก่อนมีการโจมตี (ฝั่งป้องกันย้ายได้ในช่วงที่ระบบเปิดให้)
@@ -1019,7 +1020,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
   function launchAttack(leadUid: string, target: AttackTarget) {
     const uids = atkSels.includes(leadUid) ? [leadUid, ...atkSels.filter(u => u !== leadUid)] : [leadUid];
-    act("โจมตีไม่ได้", s => declareAttack(s, mySide, uids[0], target, uids));
+    act("โจมตีไม่ได้", s => declareAttack(s, mySide, uids[0], target, uids, { anyFinal: sandbox }));
     setAtkSels([]);
     setLinkMode(false);
   }
@@ -1154,8 +1155,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     if (!started) return "ยังเริ่มเกมไม่ได้: รอทั้งสองฝั่งเลือก Mulligan ก่อน";
     if (myZoneCall) return "กำลังเลือกมอนสเตอร์ที่จะคอลจากสุสาน/เด็ค: เลือกให้เสร็จก่อน";
     if (oppZoneCall) return "กำลังรอฝั่งตรงข้ามเลือกมอนสเตอร์ที่จะคอล";
-    if (myTargetPick) return "กำลังเลือกเป้าหมายมอนสเตอร์ศัตรู: เลือกให้เสร็จก่อน";
-    if (oppTargetPick) return "กำลังรอฝั่งตรงข้ามเลือกเป้าหมายมอนสเตอร์";
+    if (myTargetPick) return myTargetPick.choice ? "กำลังเลือกความสามารถที่จะใช้: เลือกให้เสร็จก่อน" : "กำลังเลือกเป้าหมายมอนสเตอร์ศัตรู: เลือกให้เสร็จก่อน";
+    if (oppTargetPick) return game.pendingTarget?.choice ? "กำลังรอฝั่งตรงข้ามเลือกความสามารถที่จะใช้" : "กำลังรอฝั่งตรงข้ามเลือกเป้าหมายมอนสเตอร์";
     if (mySoulPick) return mySoulPick.mode === "add" ? "กำลังเลือกการ์ดที่จะรับ Soul: เลือกให้เสร็จก่อน" : "กำลังเลือกการ์ดที่จะถอด Soul: เลือกให้เสร็จก่อน";
     if (oppSoulPick) return "กำลังรอฝั่งตรงข้ามเลือกการ์ดที่จะถอด Soul";
     if (myLook) return "กำลังเลือกการ์ดหลังดูกอง: เลือกให้เสร็จก่อน";
@@ -1639,8 +1640,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     let hint = "";
     if (game.winner) hint = "";
     else if (!started) hint = "รอทั้งสองฝั่งเลือก Mulligan...";
-    else if (myTargetPick) hint = "เลือกมอนสเตอร์ศัตรูเป้าหมาย แล้วกดยืนยัน";
-    else if (oppTargetPick) hint = "รอฝั่งตรงข้ามเลือกเป้าหมายมอนสเตอร์...";
+    else if (myTargetPick) hint = myTargetPick.choice ? "เลือกความสามารถที่จะใช้ 1 อย่าง" : "เลือกมอนสเตอร์ศัตรูเป้าหมาย แล้วกดยืนยัน";
+    else if (oppTargetPick) hint = game.pendingTarget?.choice ? "รอฝั่งตรงข้ามเลือกความสามารถที่จะใช้..." : "รอฝั่งตรงข้ามเลือกเป้าหมายมอนสเตอร์...";
     else if (mySoulPick) hint = mySoulPick.mode === "self" ? "เลือกการ์ดของคุณที่จะรับการ์ดนี้เข้า Soul (หรือเลือกไม่นำเข้า)" : mySoulPick.mode === "add" ? "เลือกการ์ดของคุณที่จะรับ Soul (หรือเลือกไม่ใส่)" : "เลือกการ์ดของคุณที่จะถอด Soul (หรือเลือกไม่ถอด)";
     else if (oppSoulPick) hint = "รอฝั่งตรงข้ามเลือกการ์ดเกี่ยวกับ Soul...";
     else if (myLook) hint = "เลือกการ์ดจากการดูกอง แล้วกดยืนยัน";
@@ -2079,6 +2080,29 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const pt = myTargetPick;
     if (!pt || game.winner) return null;
     const src = cardOf(pt.cardId);
+    if (pt.choice) {
+      // เลือกความสามารถ 1 อย่าง (การ์ดแบบ "เลือกใช้ 1 อย่าง" เช่น เวทหลายโหมด)
+      return (
+        <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border-2 border-violet-400 rounded-2xl p-5 max-w-2xl w-full max-h-[94vh] overflow-y-auto">
+            <h3 className="font-display text-xl font-bold text-violet-300 mb-1">เลือกความสามารถที่จะใช้ 1 อย่าง{src ? ` — ${src.name}` : ""}</h3>
+            <p className="text-sm text-slate-400 mb-4">เลือกได้อย่างเดียว ตัวเลือกที่เหลือจะไม่ทำงาน</p>
+            <div className="flex gap-4 items-start flex-wrap md:flex-nowrap">
+              {src && <div className="shrink-0 mx-auto"><CardView card={src} flag={flagOf(game[pt.side].flagId)} size="md" onInspect={() => openInspect(src, game[pt.side].flagId)} /></div>}
+              <div className="flex-1 min-w-[16rem] space-y-2.5">
+                {pt.choice.options.map((o, i) => (
+                  <button key={i} onClick={() => act("เลือกความสามารถไม่ได้", st => resolveModeChoice(st, mySide, i))}
+                    className="w-full text-left p-3 rounded-xl border border-violet-500/60 bg-violet-950/40 hover:bg-violet-800/50 hover:border-violet-300 transition">
+                    <div className="font-bold text-violet-200">{["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"][i] ?? `(${i + 1})`} {o.label}</div>
+                    <div className="text-xs text-slate-300 mt-1 leading-relaxed">{o.skill.effects.map(e => effectText(e)).join("、")}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
     const oppSide: "host" | "guest" = mySide === "host" ? "guest" : "host";
     const op = game[oppSide];
     const need = Math.min(pt.n, pt.candidates.length);
@@ -2951,7 +2975,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       {renderSoulModal()}
       {renderTargetModal()}
       {oppTargetPick && !game.winner && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[44] panel !rounded-2xl px-4 py-2 text-sm text-rose-200 border-rose-500/50">ศัตรูกำลังเลือกเป้าหมายมอนสเตอร์...</div>
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[44] panel !rounded-2xl px-4 py-2 text-sm text-rose-200 border-rose-500/50">{game.pendingTarget?.choice ? "ศัตรูกำลังเลือกความสามารถที่จะใช้..." : "ศัตรูกำลังเลือกเป้าหมายมอนสเตอร์..."}</div>
       )}
       {oppSoulPick && !game.winner && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[44] panel !rounded-2xl px-4 py-2 text-sm text-violet-200 border-violet-500/50">ศัตรูกำลังเลือกการ์ดที่จะถอด Soul...</div>

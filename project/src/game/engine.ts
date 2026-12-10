@@ -471,9 +471,29 @@ function applyTargetEffect(g: GameState, side: Side, card: Card, type: AutoEffec
   });
 }
 
+// เลือกความสามารถ 1 อย่างจากกลุ่มตัวเลือกของการ์ด (เช่น เวทที่ "เลือกใช้ 1 อย่าง")
+export function resolveModeChoice(state: GameState, side: Side, optionIndex: number): Result {
+  const pt = state.pendingTarget;
+  if (!pt || pt.side !== side || !pt.choice) return { state, ok: false, msg: "ไม่มีการเลือกความสามารถที่รอคุณอยู่" };
+  const opt = pt.choice.options[optionIndex];
+  if (!opt) return { state, ok: false, msg: "เลือกตัวเลือกที่ไม่มีอยู่" };
+  const g = structuredClone(state);
+  g.pendingTarget = null;
+  const card = getCard(pt.cardId);
+  if (card) {
+    log(g, `${card.name}: ${nameOf(side)} เลือก “${opt.label}”`);
+    const baseFc = pt.choice.fcUid ? findFc(g[side], pt.choice.fcUid) ?? undefined : undefined;
+    runSkills(g, side, card, [opt.skill, ...(pt.cont?.skills ?? [])], { fc: baseFc });
+  }
+  recalcAuras(g);
+  if (pt.resumeCounter) afterCounter(g, side);
+  return { state: g, ok: true, msg: "เลือกความสามารถแล้ว" };
+}
+
 export function resolveTargetChoice(state: GameState, side: Side, uids: string[]): Result {
   const pt = state.pendingTarget;
   if (!pt || pt.side !== side) return { state, ok: false, msg: "ไม่มีการเลือกเป้าหมายที่รอคุณอยู่" };
+  if (pt.choice) return { state, ok: false, msg: "ต้องเลือกความสามารถที่จะใช้ก่อน" };
   const need = Math.min(pt.n, pt.candidates.length);
   if (new Set(uids).size !== uids.length || uids.length !== need) return { state, ok: false, msg: `ต้องเลือกเป้าหมาย ${need} ตัว` };
   if (uids.some(u => !pt.candidates.includes(u))) return { state, ok: false, msg: "เลือกเป้าหมายที่เลือกไม่ได้" };
@@ -512,7 +532,25 @@ function runSkills(
 ) {
   const opp = other(side);
   for (let si = 0; si < skills.length; si++) {
-    const skill = skills[si];
+    let skill = skills[si];
+    // กลุ่มตัวเลือก: สกิลกลุ่มเดียวกันทำงานแค่อันเดียวที่ผู้เล่นเลือก (เจอสมาชิกตัวแรกของกลุ่มแล้วหยุดถาม ที่เหลือของกลุ่มข้ามไป)
+    if (skill.choiceGroup !== undefined) {
+      const gid = skill.choiceGroup;
+      if (skills.findIndex(sk => sk.choiceGroup === gid) !== si) continue;
+      const members = skills.filter(sk => sk.choiceGroup === gid);
+      const rest = skills.filter((sk, i) => i > si && sk.choiceGroup !== gid);
+      const strip = (sk: AutoSkill): AutoSkill => ({ ...sk, choiceGroup: undefined });
+      if (members.length > 1) {
+        g.pendingTarget = {
+          side, cardId: card.id, effType: "restOpponent", n: 0, candidates: [],
+          choice: { options: members.map((sk, i) => ({ label: sk.choiceLabel?.trim() || `ตัวเลือก ${i + 1}`, skill: strip(sk) })), fcUid: ctx.fc?.uid },
+          cont: rest.length > 0 ? { skills: rest, fcUid: ctx.fc?.uid } : null,
+        };
+        log(g, `${card.name}: ${nameOf(side)} เลือกความสามารถที่จะใช้ 1 อย่าง (${members.map((sk, i) => sk.choiceLabel?.trim() || `ตัวเลือก ${i + 1}`).join(" / ")})`);
+        return;
+      }
+      skill = strip(members[0]); // มีตัวเลือกเดียว = ใช้เลย
+    }
     for (let ei = 0; ei < skill.effects.length; ei++) {
       const eff = skill.effects[ei];
       if (g.winner) return;
@@ -1260,7 +1298,7 @@ function baseGuard(state: GameState, side: Side, ignoreTurn = false): string | n
   if (!mulliganDone(state)) return "ต้องรอให้ทั้งสองฝั่งเลือก Mulligan ให้เสร็จก่อน";
   if (state.pendingLook) return `กำลังรอ${nameOf(state.pendingLook.side)}เลือกการ์ดหลังดูกอง`;
   if (state.pendingSoul) return `กำลังรอ${nameOf(state.pendingSoul.side)}เลือกการ์ดที่จะถอด Soul`;
-  if (state.pendingTarget) return `กำลังรอ${nameOf(state.pendingTarget.side)}เลือกเป้าหมายมอนสเตอร์`;
+  if (state.pendingTarget) return `กำลังรอ${nameOf(state.pendingTarget.side)}${state.pendingTarget.choice ? "เลือกความสามารถที่จะใช้" : "เลือกเป้าหมายมอนสเตอร์"}`;
   if (state.pendingZoneCall) return `กำลังรอ${nameOf(state.pendingZoneCall.side)}เลือกมอนสเตอร์ที่จะคอลจากสุสาน/เด็ค`;
   if (state.pendingFreeCall?.queue.length) return `กำลังรอ${nameOf(state.pendingFreeCall.queue[0].side)}ตัดสินใจว่าจะ Call การ์ดจากสุสานโดยไม่จ่าย Call Cost หรือไม่`;
   if (state.spellWindow) return "กำลังรอฝั่งตรงข้ามตัดสินใจ Counter ต่อเวทที่ร่าย";
@@ -2214,12 +2252,13 @@ export function legalTargets(state: GameState, side: Side, attackerUid: string, 
 
 // ประกาศโจมตี (ใส่ linkUids เพื่อ Link Attack): ผู้โจมตีทุกตัวจะ Rest ทันที
 export function declareAttack(
-  state: GameState, side: Side, attackerUid: string, target?: AttackTarget, linkUids: string[] = []
+  state: GameState, side: Side, attackerUid: string, target?: AttackTarget, linkUids: string[] = [], opts?: { anyFinal?: boolean }
 ): Result {
   // มอนสเตอร์ไม้ตายโจมตีได้ทั้งใน Attack Phase และ Final Phase (ใน Final Phase โจมตีได้เฉพาะมอนสเตอร์ไม้ตาย)
   const atkUids = [...new Set([attackerUid, ...linkUids])];
   const allImpact = atkUids.every(u => { const f = findFc(state[side], u); return !!f && f !== state[side].item && isMonsterImpact(cardOfFc(f)); });
-  const err = state.phase === "final" && allImpact ? guardTurn(state, side, "final")
+  // Sandbox (opts.anyFinal): มอนสเตอร์ธรรมดา/ไอเทมก็โจมตีใน Final Phase ได้
+  const err = state.phase === "final" && (allImpact || opts?.anyFinal) ? guardTurn(state, side, "final")
     : state.phase === "final" && !baseGuard(state, side) && !state.battle && !state.moveWindow ? "Final Phase มีเฉพาะมอนสเตอร์ไม้ตายเท่านั้นที่โจมตีได้"
     : guardTurn(state, side, "attack");
   if (err) return { state, ok: false, msg: err };

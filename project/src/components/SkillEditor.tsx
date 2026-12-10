@@ -403,3 +403,26 @@ export function NullifyProofToggle({ skill, onChange }: { skill: AutoSkill; onCh
     </label>
   );
 }
+
+// ตั้งให้สกิลนี้เป็น "ตัวเลือก": สกิลที่ทริกเกอร์เดียวกันและอยู่กลุ่มเดียวกันจะให้ผู้เล่นเลือกใช้แค่ 1 อย่างตอนทำงาน (เช่น เวทที่เลือกว่าจะใช้ความสามารถไหน)
+export function ChoiceGroupControl({ skill, onChange }: { skill: AutoSkill; onChange: (s: AutoSkill) => void }) {
+  const on = skill.choiceGroup !== undefined;
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
+      <label className="flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" checked={on} onChange={e => onChange(e.target.checked ? { ...skill, choiceGroup: 1, choiceLabel: skill.choiceLabel ?? "" } : { ...skill, choiceGroup: undefined, choiceLabel: undefined })} />
+        เป็นตัวเลือก (เลือกใช้ 1 อย่าง)
+      </label>
+      {on && (
+        <>
+          <span>กลุ่ม</span>
+          <select value={skill.choiceGroup} onChange={e => onChange({ ...skill, choiceGroup: parseInt(e.target.value) })} className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs">
+            {[1, 2, 3, 4].map(g => <option key={g} value={g}>กลุ่ม {g}</option>)}
+          </select>
+          <input value={skill.choiceLabel ?? ""} onChange={e => onChange({ ...skill, choiceLabel: e.target.value })} placeholder="ชื่อตัวเลือก เช่น ทำลายมอนสเตอร์" className="bg-slate-800 border border-slate-700 rounded-lg px-2 py-1 text-xs w-56" />
+          <p className="basis-full text-slate-500 leading-relaxed">สกิลที่ทริกเกอร์เดียวกัน (เช่น “เมื่อร่าย”) และอยู่ <b>กลุ่มเดียวกัน</b> จะให้ผู้เล่นเลือกใช้ได้แค่ 1 อย่างตอนทำงาน ที่เหลือไม่ทำงาน · สร้างสกิลแยกกันตัวเลือกละ 1 สกิล แล้วตั้งกลุ่มเดียวกัน · สกิลที่ไม่ได้ติ๊กจะทำงานเสมอตามปกติ</p>
+        </>
+      )}
+    </div>
+  );
+}
