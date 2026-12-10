@@ -314,7 +314,8 @@ export function compressImage(file: File, maxDim = 480, quality = 0.82): Promise
 
 /* ---------------- รูปเคลื่อนไหว (GIF / WebP เคลื่อนไหว / APNG) ---------------- */
 // รูปทั้งหมดเก็บเป็นข้อความ (data URL) ใน localStorage ซึ่งมีเพดานรวมราว 5MB จึงต้องจำกัดขนาดไฟล์เคลื่อนไหว
-export const MAX_ANIM_BYTES = (kvMode() === "idb" ? 20 : 1.5) * 1024 * 1024; // ไฟล์เคลื่อนไหวต่อรูป (เก็บใน IndexedDB จึงรับได้ถึง 20 MB · ถ้าถอยไปใช้ localStorage จะเหลือ 1.5 MB)
+export const MAX_ANIM_BYTES = (kvMode() === "idb" ? 50 : 1.5) * 1024 * 1024; // ไฟล์เคลื่อนไหวต่อรูป: สูงสุด 50 MB (เก็บใน IndexedDB) · ถ้าถอยไปใช้ localStorage จะเหลือ 1.5 MB
+export const WARN_ANIM_BYTES = 20 * 1024 * 1024; // ใหญ่กว่านี้เตือนก่อนใช้ (กินแรม/ทำให้บันทึกช้าลง)
 
 // เพดานของ localStorage ต่างกันตามเบราว์เซอร์/เครื่อง จึง "ลองเขียนจริง" ว่ามีที่ว่างพอสำหรับข้อความขนาดนี้ไหม (แล้วลบทิ้งทันที)
 export function hasRoomFor(chars: number): boolean {

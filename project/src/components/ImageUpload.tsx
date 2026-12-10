@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Upload, X, Crop } from "lucide-react";
-import { prepareImage, AnimatedImageError, MAX_ANIM_BYTES, isAnimatedImage, fileToBase64 } from "@/storage";
+import { prepareImage, AnimatedImageError, MAX_ANIM_BYTES, WARN_ANIM_BYTES, isAnimatedImage, fileToBase64 } from "@/storage";
 import { ImageCropDialog } from "@/components/ImageCropDialog";
 
 interface Props {
@@ -63,7 +63,13 @@ export function ImageUpload({ image, onChange, className = "", rounded = "rounde
           if (file) {
             try {
               // มีกรอบกำหนด + เป็นรูปนิ่ง: เปิดหน้าต่างให้เลือกตำแหน่ง/ซูม/หมุนก่อน (GIF/รูปเคลื่อนไหวข้ามขั้นนี้ ใช้ต้นฉบับ)
-              if (aspect && !isAnimatedImage(new Uint8Array(await file.arrayBuffer()))) {
+              const anim = isAnimatedImage(new Uint8Array(await file.arrayBuffer()));
+              // GIF ใหญ่ (เกิน 20 MB แต่ไม่เกินเพดาน) ใช้ได้ แต่กินแรมและทำให้บันทึกการ์ดช้าลง — ถามยืนยันก่อน
+              if (anim && file.size > WARN_ANIM_BYTES && file.size <= MAX_ANIM_BYTES) {
+                const mb = (file.size / 1048576).toFixed(1);
+                if (!window.confirm(`ไฟล์ GIF นี้ใหญ่ ${mb} MB\n\nใช้ได้ แต่จะกินแรมมาก (ประมาณ ${(file.size * 2.7 / 1048576).toFixed(0)} MB ในเบราว์เซอร์) และทำให้บันทึก/เปิดเกมช้าลง โดยเฉพาะบนมือถือ\nแนะนำให้ย่อไฟล์ก่อน (เช่นที่ ezgif.com)\n\nกด OK = ใช้ไฟล์นี้ต่อ / Cancel = ยกเลิก`)) { e.target.value = ""; return; }
+              }
+              if (aspect && !anim) {
                 setCropSrc(await fileToBase64(file));
                 e.target.value = "";
                 return;
