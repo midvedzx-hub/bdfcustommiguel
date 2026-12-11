@@ -456,12 +456,22 @@ export interface FieldCard {
   nullified?: boolean; // ถูก Nullify: ความสามารถหลัก (Soulguard ฯลฯ) ไม่ทำงานจนจบเทิร์น
 }
 
+// Sandbox: ค่าที่ปรับเองของการ์ดบนมือ (บวก/ลบจากค่าพื้นฐานของการ์ด) — จะติดไปกับการ์ดตอนลงสนาม
+export interface HandMod {
+  id: string;        // cardId ที่ปรับ (ใช้ตรวจว่ายังเป็นการ์ดใบเดิม)
+  power?: number;
+  defense?: number;
+  critical?: number;
+  size?: number;
+}
+
 export interface PlayerState {
   life: number;
   gauge: number; // = gaugePile.length เสมอ (เก็บไว้ให้ UI ใช้)
   gaugePile: string[]; // การ์ดในเกจ (คว่ำ) เวลาจ่ายเกจจะย้ายไปสุสาน
   deck: string[]; // remaining card ids
   hand: string[];
+  handMods?: (HandMod | null)[]; // Sandbox: ค่าที่ปรับเองของการ์ดในมือ (index ตรงกับ hand) — ดูแลให้ตรงกันโดย reconcileHandMods
   dropZone: string[];
   setZone: string[];
   setSoul?: string[][]; // Soul ใต้การ์ด Set แต่ละใบ (index ตรงกับ setZone) — ลงสุสานเมื่อการ์ด Set ออกจากช่อง

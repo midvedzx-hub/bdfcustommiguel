@@ -7,7 +7,7 @@ import {
 import type { GameState, Card, Flag, Deck, SyncMessage, RuleSet, FieldCard, AutoSkill } from "@/types";
 import { callCostAmounts, TRIGGER_LABELS, customTextList, callCostLabel, canTransform, transformCostLabel, isMonsterImpact, matchesType, callSelfEffect, impactCastCondText } from "@/types";
 import { DEFAULT_RULES, deckBuddies } from "@/types";
-import type { SoulPick, StatExplain } from "@/game/engine";
+import type { SoulPick, StatExplain, HandStat } from "@/game/engine";
 import { explainFc , setPlayerNames, nameOf } from "@/game/engine";
 import { keywordValue,
   createInitialState, setCardCache, setCardSizeCache, getCard, registerCards, setCardImage,
@@ -15,7 +15,7 @@ import { keywordValue,
   goToAttack, goToFinal, mulligan, callSoulCap, freeCallPositions, resolveFreeCall, zoneCallOptions, resolveZoneCall, transformCard, legalTargets, statsOf, counterOptions, callSelfSlots, impactCastProblem, effCostCard, soulCallOffers, useSoulCall, counterCardOf, counterAct, counterExtraCostLabel, handPlayability, counterBlockedHand, counterHandCost, counterSkillLabel, freeCounterOptions, useCounterAnytime,
   passCounter, maxAttacks, hasKeyword, changeLife, addGauge, addLog, POSITION_NAMES,
   sandboxMoveCard, sandboxPlace, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
-  sandboxAdjustStat, sandboxAdjustSize, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
+  sandboxAdjustStat, sandboxAdjustSize, sandboxAdjustHandStat, reconcileHandMods, handModOf, handStatsOf, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
   maskForSpectator, collectPublicCardIds,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
@@ -906,6 +906,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const prev = gameRef.current;
     const next = fn(prev);
     if (next === prev) return;
+    reconcileHandMods(prev, next); // ค่าที่ปรับเองของการ์ดบนมือ (Sandbox) ต้องตามตัวการ์ดไป
     recalcAuras(next); // ผลต่อเนื่องจากการ์ด Set ให้ตรงกับสถานะล่าสุดเสมอ
     next.rev = (prev.rev ?? 0) + 1;
     if (!opts?.auto && !prev.winner && prev.mulligan?.host && prev.mulligan?.guest) pushHist(prev, next, mySide); // Mulligan ไม่นับเป็นขั้นที่ย้อนได้
@@ -1593,6 +1594,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           const card = cardOf(cid);
           if (!card) return <CardView key={i} faceDown width={hw} style={style} />;
           const sel = handSel === i;
+          const handMod = card.type === "Monster" || card.type === "Item" ? handModOf(p, i) : null; // Sandbox: ค่าที่ปรับเองบนมือ
+          const handSt = handMod ? handStatsOf(card, handMod) : null;
           const play = !game.winner && !chargePick ? playOf(game, mySide, i) : { ok: false, reason: "" };
           const isCounterNow = freeOpts.some(o => o.zone === "hand" && o.index === i);
           const turnActive = isMyTurn && (game.phase === "main" || game.phase === "final") && !busy;
@@ -1611,6 +1614,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               )}
               <CardView
                 card={card} flag={flag} width={hw} hideText
+                stats={handMod ? { power: handSt!.power, defense: handSt!.defense, critical: handSt!.critical } : undefined}
+                sizeValue={handMod ? handSt!.size : undefined}
                 draggable={canPlayNow || (isMyTurn && game.phase === "final") || freeOpts.some(o => o.zone === "hand" && o.index === i)}
                 onDragStart={() => { dragRef.current = { kind: "hand", index: i }; setHandSel(i); }}
                 onDragEnd={() => { dragRef.current = null; }}
@@ -1621,6 +1626,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                   if (freeOpts.some(o => o.zone === "hand" && o.index === i) && !(isMyTurn && game.phase === "charge" && chargePick)) { setHandSel(sel ? null : i); return; }
                   // Impact ที่ตั้งให้ร่ายได้ใน Final Phase ของคู่แข่ง (และเงื่อนไข Life ครบ): เลือกได้ในเทิร์นคู่ต่อสู้
                   if (!isMyTurn && card.type === "Impact" && !impactCastProblem(game, mySide, card)) { setHandSel(sel ? null : i); return; }
+                  // Sandbox: เลือกการ์ดบนมือได้ทุกเฟส/ทุกเทิร์น เพื่อเปิดเมนูปรับค่า (Power/Defense/Critical/Size) และย้ายการ์ด
+                  if (sandbox && !(game.phase === "charge" && chargePick)) { setHandSel(sel ? null : i); return; }
                   if (!isMyTurn) return openInspect(card, p.flagId, null, whyBlocked() ?? "ยังไม่ใช่เทิร์นของคุณ");
                   if (game.phase === "draw") return openInspect(card, p.flagId, null, "ตอนนี้เป็น Draw Phase — กำลังจั่วการ์ดประจำเทิร์น (กดปุ่ม 'Draw' ถ้ายังไม่จั่ว) จากนั้นจึงถึง Charge & Draw");
                   if (game.phase === "charge" && chargePick) return doCharge(i);
@@ -1643,7 +1650,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     if (!card) return null;
     const counterNow = freeOpts.some(o => o.zone === "hand" && o.index === handSel);
     const impactNow = card.type === "Impact" && !isMyTurn && !impactCastProblem(game, mySide, card);
-    if (!isMyTurn && !counterNow && !impactNow) return null;
+    if (!isMyTurn && !counterNow && !impactNow && !sandbox) return null;
     const cs = callSelfEffect(card);
     const csSlots = cs && counterNow ? callSelfSlots(game, mySide, card) : [];
     // การ์ดที่ต้องมีการ์ดเงื่อนไขบนสนามก่อน (callRequires): ลงทับช่องของการ์ดเงื่อนไขได้ เพราะการ์ดเหล่านั้นจะเข้า Soul
@@ -1688,6 +1695,35 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             </>)}
             <button onClick={() => setHandSel(null)} className={`${btn} bg-slate-800 hover:bg-slate-700`}>ยกเลิก</button>
           </div>
+          {sandbox && (card.type === "Monster" || card.type === "Item") && (() => {
+            const hi = handSel;
+            const mod = handModOf(me, hi);
+            const hs = handStatsOf(card, mod);
+            const sbb = "px-1.5 py-1 bg-slate-800 hover:bg-slate-700 rounded text-xs";
+            const adjH = (stat: HandStat, d: number) => doAction(s => sandboxAdjustHandStat(s, mySide, hi, stat, d));
+            const row = (label: string, color: string, val: number, base: number, stat: HandStat, steps: number[]) => (
+              <div className="flex items-center gap-1 mt-1 flex-wrap">
+                <span className={`w-20 text-xs font-bold ${color}`}>{label} {val}{val !== base && <span className="text-slate-500 font-normal"> ({base})</span>}</span>
+                {steps.map(d => (
+                  <button key={d} onClick={() => adjH(stat, d)} className={`${sbb} ${d < 0 ? "text-rose-300" : "text-emerald-300"}`}>{d > 0 ? "+" : ""}{d}</button>
+                ))}
+              </div>
+            );
+            const big = [-10000, -5000, -1000, -500, 500, 1000, 5000, 10000];
+            return (
+              <div className="mt-2 border-t border-slate-700 pt-2">
+                <div className="flex items-center gap-2 text-[11px] text-slate-400">
+                  <span className="font-bold text-cyan-300">🛠 Sandbox · ปรับค่าการ์ดบนมือ</span>
+                  {mod && <button onClick={() => doAction(s => sandboxAdjustHandStat(s, mySide, hi, "power", 0, true))} className={`${sbb} ml-auto`}>รีเซ็ตทั้งหมด</button>}
+                </div>
+                {row("Critical", "text-white", hs.critical, card.critical, "critical", [-2, -1, 1, 2])}
+                {row("Power", "text-rose-300", hs.power, card.power, "power", big)}
+                {row("Defense", "text-sky-300", hs.defense, card.defense, "defense", big)}
+                {card.type === "Monster" && row("Size", "text-amber-300", hs.size, card.size, "size", [-1, 1])}
+                <p className="text-[10px] text-slate-500 mt-1">ค่าที่ปรับจะติดไปกับการ์ดใบนี้ตอนลงสนาม (ถ้าย้ายไปสุสาน/เกจ/เด็ค ค่าจะหายไป)</p>
+              </div>
+            );
+          })()}
         </div>
       </div>
     );

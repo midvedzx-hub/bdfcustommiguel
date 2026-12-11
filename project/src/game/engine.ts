@@ -1,6 +1,6 @@
 import { condBuffAmounts, deckBuddies, SOUL_GRANT_KEYWORDS } from "@/types";
 import type {
-  CallZone, StatSrc, GameState, PlayerState, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect,
+  CallZone, StatSrc, GameState, PlayerState, HandMod, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect,
 } from "@/types";
 import { DEFAULT_RULES, callCostAmounts, canTransform, transformCostAmounts, isMonsterImpact, matchesType, callSelfEffect, withCallCostReduced } from "@/types";
 import { uid } from "@/storage";
@@ -1610,6 +1610,7 @@ export function maskForSpectator(state: GameState): GameState {
   (["host", "guest"] as Side[]).forEach(sd => {
     const p = g[sd];
     p.hand = p.hand.map(() => "?");
+    p.handMods = undefined;
     p.deck = p.deck.map(() => "?");
     p.gaugePile = p.gaugePile.map(() => "?");
     p.setZone = p.setZone.map(id => { const c = getCard(id); return c && hasSetKeyword(c) ? id : "?"; });
@@ -3238,6 +3239,94 @@ export function sandboxAdjustSize(state: GameState, side: Side, uidStr: string, 
   else fc.manualSize = Math.max(-base, (fc.manualSize ?? 0) + delta); // Size รวมต้องไม่ต่ำกว่า 0
   log(g, `[Sandbox] ${cardOfFc(fc)?.name ?? "การ์ด"} Size = ${sizeOfFc(fc)}`);
   return g;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* Sandbox: ปรับค่าการ์ดบนมือ                                          */
+/* ------------------------------------------------------------------ */
+export type HandStat = "power" | "defense" | "critical" | "size";
+
+const modIsEmpty = (m: HandMod | null | undefined) => !m || (!m.power && !m.defense && !m.critical && !m.size);
+
+// ค่ารวมของการ์ดบนมือ (ค่าพื้นฐาน + ค่าที่ปรับเอง) — mod = null/undefined คือไม่ได้ปรับ
+export function handStatsOf(card: Card, mod?: HandMod | null): { power: number; defense: number; critical: number; size: number } {
+  const ok = !!mod && mod.id === card.id;
+  return {
+    power: card.power + (ok ? mod!.power ?? 0 : 0),
+    defense: card.defense + (ok ? mod!.defense ?? 0 : 0),
+    critical: card.critical + (ok ? mod!.critical ?? 0 : 0),
+    size: Math.max(0, card.size + (ok ? mod!.size ?? 0 : 0)),
+  };
+}
+
+export function handModOf(p: PlayerState, index: number): HandMod | null {
+  const m = p.handMods?.[index];
+  return m && m.id === p.hand[index] && !modIsEmpty(m) ? m : null;
+}
+
+// ปรับ Power / Defense / Critical / Size ของการ์ดบนมือ (reset = ล้างค่าที่ปรับของใบนั้น)
+export function sandboxAdjustHandStat(state: GameState, side: Side, handIndex: number, stat: HandStat, delta: number, reset = false): GameState {
+  const g = structuredClone(state);
+  const p = g[side];
+  const id = p.hand[handIndex];
+  const card = id ? getCard(id) : undefined;
+  if (!id || !card) return state;
+  const mods: (HandMod | null)[] = p.hand.map((_, i) => p.handMods?.[i] ?? null);
+  let m = mods[handIndex];
+  if (!m || m.id !== id) m = { id };
+  if (reset) m = { id };
+  else if (stat === "size") m.size = Math.max(-card.size, (m.size ?? 0) + delta); // Size รวมต้องไม่ต่ำกว่า 0
+  else m[stat] = (m[stat] ?? 0) + delta;
+  mods[handIndex] = modIsEmpty(m) ? null : m;
+  p.handMods = mods.some(Boolean) ? mods : undefined;
+  if (reset) log(g, `[Sandbox] รีเซ็ตค่าที่ปรับของ ${card.name} (บนมือ)`);
+  else log(g, `[Sandbox] ${card.name} (บนมือ) ${stat === "power" ? "Power" : stat === "defense" ? "Defense" : stat === "critical" ? "Critical" : "Size"} ${delta > 0 ? "+" : ""}${delta}`);
+  return g;
+}
+
+// ทำให้ค่าที่ปรับของการ์ดบนมือ "ติดตามตัวการ์ด" หลังทุก action (มือถูกจั่ว/ลง/ทิ้ง/สลับตำแหน่ง ฯลฯ)
+//  - เทียบมือก่อน/หลัง: ส่วนหน้า-ส่วนท้ายที่เหมือนกันคงค่าไว้ ส่วนกลางจับคู่ด้วย cardId ตามลำดับ
+//  - การ์ดที่มีค่าปรับแล้วออกจากมือไปลงสนาม (มอนสเตอร์/ไอเทมใบใหม่ชนิดเดียวกัน) → ค่านั้นติดไปเป็นค่าที่ปรับเองของการ์ดบนสนาม
+export function reconcileHandMods(prev: GameState, next: GameState): void {
+  (["host", "guest"] as Side[]).forEach(sd => {
+    const a = prev[sd], b = next[sd];
+    const prevMods = a.handMods;
+    if (!prevMods && !b.handMods) return; // ไม่มีการปรับเลย = ไม่ต้องทำอะไร
+    const ah = a.hand, bh = b.hand;
+    const sameHand = ah.length === bh.length && ah.every((x, i) => x === bh[i]);
+    if (sameHand) return; // มือเหมือนเดิม: ค่าที่ action กำหนดไว้ใน next ใช้ได้เลย
+    const mods: (HandMod | null)[] = new Array(bh.length).fill(null);
+    let pre = 0;
+    while (pre < ah.length && pre < bh.length && ah[pre] === bh[pre]) pre++;
+    let suf = 0;
+    while (suf < ah.length - pre && suf < bh.length - pre && ah[ah.length - 1 - suf] === bh[bh.length - 1 - suf]) suf++;
+    for (let i = 0; i < pre; i++) mods[i] = prevMods?.[i] ?? null;
+    for (let i = 0; i < suf; i++) mods[bh.length - 1 - i] = prevMods?.[ah.length - 1 - i] ?? null;
+    // ส่วนกลาง: จับคู่ตาม cardId
+    const left: { id: string; mod: HandMod | null; used: boolean }[] = [];
+    for (let i = pre; i < ah.length - suf; i++) left.push({ id: ah[i], mod: prevMods?.[i] ?? null, used: false });
+    for (let j = pre; j < bh.length - suf; j++) {
+      const hit = left.find(x => !x.used && x.id === bh[j]);
+      if (hit) { hit.used = true; mods[j] = hit.mod; }
+    }
+    // ใบที่ออกจากมือและมีค่าปรับ → ส่งต่อให้การ์ดใหม่บนสนามที่ cardId ตรงกัน
+    const departed = left.filter(x => !x.used && !modIsEmpty(x.mod));
+    if (departed.length) {
+      const before = new Set<string>([...a.monsters.map(m => m.uid), ...(a.item ? [a.item.uid] : [])]);
+      const fresh = [...b.monsters, ...(b.item ? [b.item] : [])].filter(f => !before.has(f.uid));
+      departed.forEach(d => {
+        const fc = fresh.find(f => f.cardId === d.id && !f.manualPower && !f.manualDefense && !f.manualCritical && !f.manualSize);
+        if (!fc || !d.mod) return;
+        if (d.mod.power) fc.manualPower = d.mod.power;
+        if (d.mod.defense) fc.manualDefense = d.mod.defense;
+        if (d.mod.critical) fc.manualCritical = d.mod.critical;
+        if (d.mod.size) fc.manualSize = d.mod.size;
+      });
+    }
+    mods.forEach((m, i) => { if (m && m.id !== bh[i]) mods[i] = null; });
+    b.handMods = mods.some(m => !modIsEmpty(m)) ? mods : undefined;
+  });
 }
 
 // Sandbox: ใส่การ์ดเข้า Soul ของการ์ดที่เลือก จากมือ / สุสาน / เกจ / เด็ค (index = ตำแหน่งในโซนนั้น)
