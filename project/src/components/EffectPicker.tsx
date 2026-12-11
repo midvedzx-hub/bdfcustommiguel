@@ -65,6 +65,7 @@ const META: Record<string, { g: Group; q: string }> = {
   unnullifiable: { g: G_DEF, q: "ไม่ถูกยกเลิก nullify proof กัน nullify" },
 
   destroyWeaker: { g: G_ENEMY, q: "ทำลาย destroy ที่ค่าน้อยกว่า เทียบ power defense" },
+  destroyDefenseLE: { g: G_ENEMY, q: "ทำลาย destroy มอนสเตอร์ศัตรู defense n หรือต่ำกว่า ป้องกัน" },
   destroyOpponentMonster: { g: G_ENEMY, q: "ทำลาย destroy ฆ่า มอนสเตอร์ศัตรู" },
   restOpponent: { g: G_ENEMY, q: "rest นอน ล้ม มอนสเตอร์ศัตรู" },
   nullifyOpponentMonster: { g: G_ENEMY, q: "nullify ยกเลิกความสามารถ ศัตรู" },

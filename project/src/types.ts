@@ -26,6 +26,7 @@ export type AutoEffectType =
   | "addLife"
   | "reduceLife"              // ดาเมจตรงใส่ศัตรู
   | "destroyOpponentMonster"  // ทำลายมอนสเตอร์ศัตรู N ตัว (เริ่มจากช่องกลาง)
+  | "destroyDefenseLE"        // ทำลายมอนสเตอร์ศัตรูที่ Defense ≤ N (ค่า = N) เลือกเป้าหมายได้ · จำนวนตัวตั้งที่ destroyCount (ค่าเริ่มต้น 1)
   | "destroyWeaker"           // ทำลายการ์ด/มอนสเตอร์ทุกใบของศัตรูที่ Power/Critical/Defense น้อยกว่าการ์ดที่กำหนด (ใบนั้นต้องอยู่ในสนามเรา)
   | "restOpponent"            // Rest มอนสเตอร์ศัตรู N ตัว
   | "opponentDiscard"         // ศัตรูทิ้งการ์ดในมือ N ใบ
@@ -113,6 +114,7 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "reduceLife", label: "ดาเมจตรงใส่ศัตรู", hint: "ดาเมจ" },
   { value: "destroyWeaker", label: "ทำลายการ์ดศัตรูทุกใบที่ค่าน้อยกว่าตัวที่กำหนด (ตัวนั้นต้องอยู่ในสนาม)", hint: "ไม่ต้องใส่ (ตั้งค่าด้านล่าง)" },
   { value: "destroyOpponentMonster", label: "ทำลายมอนสเตอร์ศัตรู", hint: "จำนวนตัว" },
+  { value: "destroyDefenseLE", label: "ทำลายมอนสเตอร์ศัตรูที่ Defense N หรือต่ำกว่า", hint: "Defense สูงสุดที่ทำลายได้ (N)" },
   { value: "restOpponent", label: "Rest มอนสเตอร์ศัตรู", hint: "จำนวนตัว" },
   { value: "opponentDiscard", label: "ศัตรูทิ้งการ์ดในมือ", hint: "จำนวนใบ" },
   { value: "recoverFromDrop", label: "เก็บการ์ดจากสุสานขึ้นมือ", hint: "จำนวนใบ" },
@@ -213,6 +215,7 @@ export interface AutoEffect {
   targetText?: string;                     // soulCond: ข้อความผู้ได้รับ คั่นหลายค่าด้วย , (ตรงอย่างใดอย่างหนึ่ง)
   // destroyWeaker: เทียบค่าของการ์ดศัตรูกับ "ตัวที่กำหนด" (ต้องอยู่ในสนามเรา)
   dropCallTurns?: "both" | "mine" | "opp";          // dropCallFree: ตอนเริ่มเทิร์นของใคร (ค่าเริ่มต้น both = ทุกฝ่าย)
+  destroyCount?: number;                            // destroyDefenseLE: ทำลายกี่ตัว (ค่าเริ่มต้น 1) — ถ้าตัวที่เข้าเงื่อนไขมีไม่เกินจำนวนนี้ ทำลายทั้งหมดทันที ถ้ามากกว่าให้ผู้เล่นเลือก
   cmpStats?: ("power" | "critical" | "defense")[]; // ค่าที่ใช้เทียบ (ไม่เลือก = Power)
   cmpMode?: "all" | "any";                          // all = น้อยกว่าทุกค่าที่เลือก (ค่าเริ่มต้น) · any = น้อยกว่าอย่างใดอย่างหนึ่ง
   refName?: string;                                 // ชื่อการ์ดที่กำหนดว่าต้องอยู่ในสนามเรา (ว่าง = การ์ดใบที่ถือสกิลนี้เอง)

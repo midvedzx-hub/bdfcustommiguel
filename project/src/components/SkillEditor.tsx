@@ -210,6 +210,14 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           <p className="basis-full text-slate-500">เอฟเฟกต์นี้ทำหน้าที่เป็นเงื่อนไขกั้น: วางไว้ก่อนเอฟเฟกต์ที่อยากให้ทำได้เฉพาะตอนมีการ์ดนั้น (เช่น ตามด้วย “เลือกการ์ดบนสนาม → นำการ์ดจากมือ/สุสานเข้า Soul”) ถ้าไม่มีการ์ดนั้นในโซนที่เลือก เอฟเฟกต์ที่เหลือของสกิลนี้จะไม่ทำงาน (เวทที่กำลังร่ายไม่นับเป็นการ์ดในสุสาน) · ชื่อพิมพ์บางส่วนได้ ไม่สนตัวพิมพ์เล็กใหญ่ · เอฟเฟกต์ที่อยู่ก่อนหน้าเงื่อนไขทำงานตามปกติ</p>
         </div>
       )}
+      {eff.type === "destroyDefenseLE" && (
+        <div className="basis-full text-xs text-slate-300 pl-1 space-y-1">
+          <label className="flex items-center gap-1.5">ทำลายกี่ตัว
+            <input type="number" min={1} max={3} value={eff.destroyCount ?? 1} onChange={e => onChange({ ...eff, destroyCount: Math.max(1, Math.min(3, parseInt(e.target.value) || 1)) })} className={`${num} w-14 !py-0.5 text-xs`} />
+          </label>
+          <p className="text-slate-500">ช่อง “ค่า” ด้านบน = Defense สูงสุดที่ทำลายได้ (เช่น 5000 = ทำลายมอนสเตอร์ที่ Defense 5000 หรือต่ำกว่า) · ใช้ Defense ปัจจุบัน (รวมบัฟ) · ถ้ามีเป้าหมายมากกว่าจำนวนที่ทำลาย ผู้เล่นเลือกเอง</p>
+        </div>
+      )}
       {eff.type === "destroyWeaker" && (() => {
         const stats: ("power" | "critical" | "defense")[] = eff.cmpStats && eff.cmpStats.length ? [...eff.cmpStats] : ["power"];
         const toggle = (k: "power" | "critical" | "defense") => {

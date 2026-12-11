@@ -592,6 +592,26 @@ function runSkills(
           return;
         }
       }
+      if (eff.type === "destroyDefenseLE") {
+        // ทำลายมอนสเตอร์ศัตรูที่ Defense ≤ N (ค่าปัจจุบันรวมบัฟ): ตัวที่เข้าเงื่อนไขมากกว่าจำนวนที่ทำลาย → ผู้เล่นเลือกเอง
+        const limit = Math.floor(eff.value);
+        const cnt = Math.max(1, Math.floor(eff.destroyCount ?? 1));
+        const cands = g[opp].monsters.filter(m => statsOf(m).defense <= limit);
+        if (cands.length === 0) { log(g, `${card.name}: ศัตรูไม่มีมอนสเตอร์ที่ Defense ${limit} หรือต่ำกว่า — ความสามารถไม่ได้ผล`); continue; }
+        if (cands.length > cnt) {
+          const restOfSkill = skill.effects.slice(ei + 1);
+          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+          g.pendingTarget = {
+            side, cardId: card.id, effType: "destroyOpponentMonster", n: cnt, candidates: cands.map(m => m.uid), noStand: false, noStandMode: "turn",
+            cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null,
+          };
+          log(g, `${card.name}: ${nameOf(side)} เลือกมอนสเตอร์ศัตรู ${cnt} ตัวที่ Defense ${limit} หรือต่ำกว่า เพื่อทำลาย`);
+          return;
+        }
+        log(g, `${card.name}: ทำลายมอนสเตอร์ศัตรูที่ Defense ${limit} หรือต่ำกว่า`);
+        cands.forEach(m => mDestroyMonster(g, opp, m.uid));
+        continue;
+      }
       if (eff.type === "callFromZone") {
         const zones = eff.callZones && eff.callZones.length ? eff.callZones : (["drop", "deck"] as CallZone[]);
         const probe = { side, cardId: card.id, n: Math.max(1, n), zones, condMatch: eff.condMatch, condText: eff.condText, pay: !!eff.payCallCost, shuffle: !!eff.shuffleAfter, usedDeck: false, cont: null };

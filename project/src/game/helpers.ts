@@ -42,6 +42,7 @@ export function effectText(e: AutoEffect): string {
     case "addLife": return `ฟื้น Life ${v}`;
     case "reduceLife": return `ทำดาเมจ ${v} ใส่ผู้เล่นศัตรู`;
     case "destroyOpponentMonster": return `ทำลายมอนสเตอร์ศัตรู ${v} ตัว`;
+    case "destroyDefenseLE": return `ทำลายมอนสเตอร์ศัตรู ${Math.max(1, Math.floor(e.destroyCount ?? 1))} ตัวที่มี Defense ${v} หรือต่ำกว่า`;
     case "destroyWeaker": {
       const names: Record<string, string> = { power: "Power", critical: "Critical", defense: "Defense" };
       const stats = (e.cmpStats && e.cmpStats.length ? e.cmpStats : ["power"]).map(k => names[k]);
@@ -318,6 +319,7 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "Counter: ยกเลิกโจมตี", skill: { trigger: "onCounter", effects: [{ type: "negateAttack", value: 1 }] } },
   { label: "Counter: ทำลายผู้โจมตี", skill: { trigger: "onCounter", effects: [{ type: "destroyAttacker", value: 1 }] } },
   { label: "Counter: Def +10000", skill: { trigger: "onCounter", effects: [{ type: "buffDefense", value: 10000 }] } },
+  { label: "ร่าย: ทำลายมอนสเตอร์ที่ Defense 5000 หรือต่ำกว่า", skill: { trigger: "onCast", effects: [{ type: "destroyDefenseLE", value: 5000 }] } },
   { label: "ร่าย: ทำลายมอนสเตอร์ 1", skill: { trigger: "onCast", effects: [{ type: "destroyOpponentMonster", value: 1 }] } },
   { label: "ร่าย: ฟื้น Life 2", skill: { trigger: "onCast", effects: [{ type: "addLife", value: 2 }] } },
 ];
