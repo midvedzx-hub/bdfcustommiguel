@@ -8,10 +8,13 @@ import type { ParsedImport } from "@/storage";
 import { TransferDialog } from "@/components/TransferDialog";
 import { FlagInfoDialog } from "@/components/FlagInfo";
 import { CardView } from "@/components/CardView";
+import { CardInspectDialog } from "@/components/CardInspect";
+import { Info } from "lucide-react";
 
 export function DeckBuilder({ onBack, onPlay }: { onBack: () => void; onPlay?: (deck: Deck) => void }) {
   const [decks, setDecks] = useState<Deck[]>(getDecks());
   const [flagView, setFlagView] = useState<Flag | null>(null);
+  const [inspectCard, setInspectCard] = useState<Card | null>(null); // ดูความสามารถการ์ดตอนสร้างเด็ค
   const [transfer, setTransfer] = useState<null | { mode: "export" } | { mode: "import"; parsed: ParsedImport }>(null);
   const [cards] = useState<Card[]>(getCards());
   const [flags] = useState<Flag[]>(getFlags);
@@ -135,7 +138,7 @@ export function DeckBuilder({ onBack, onPlay }: { onBack: () => void; onPlay?: (
 
     return (
       <ScreenShell
-        title="แก้ไขเด็ค" subtitle="คลิกการ์ดจากคลังเพื่อเพิ่ม · ใช้ปุ่ม +/− ในรายการเด็คเพื่อปรับจำนวน" icon={BookOpen} accent={col} maxW="max-w-7xl"
+        title="แก้ไขเด็ค" subtitle="คลิกการ์ดจากคลังเพื่อเพิ่ม · กดปุ่ม ⓘ (หรือคลิกขวา) เพื่อดูความสามารถ · ใช้ปุ่ม +/− ในรายการเด็คเพื่อปรับจำนวน" icon={BookOpen} accent={col} maxW="max-w-7xl"
         actions={<>
           <button onClick={() => setEditing(null)} className="btn">ยกเลิก</button>
           <button onClick={saveEdit} className="btn btn-primary"><Save size={16} /> บันทึกเด็ค</button>
@@ -252,8 +255,9 @@ export function DeckBuilder({ onBack, onPlay }: { onBack: () => void; onPlay?: (
                   {filtered.map(c => {
                     const n = counts[c.id] || 0;
                     return (
-                      <div key={c.id} className="relative group lift rounded-lg cursor-pointer" onClick={() => addCard(c.id)} style={{ ["--glow" as string]: "rgba(34,211,238,.5)" }}>
+                      <div key={c.id} className="relative group lift rounded-lg cursor-pointer" onClick={() => addCard(c.id)} onContextMenu={e => { e.preventDefault(); setInspectCard(c); }} style={{ ["--glow" as string]: "rgba(34,211,238,.5)" }}>
                         <CardView card={c} flag={flagOf(c.flagId)} size="sm" />
+                        <button type="button" title="ดูความสามารถของการ์ด" onClick={e => { e.stopPropagation(); setInspectCard(c); }} className="absolute -bottom-2 -right-2 z-30 w-6 h-6 rounded-full bg-slate-900/95 border border-cyan-400 text-cyan-300 hover:bg-cyan-600 hover:text-white flex items-center justify-center shadow"><Info size={13} /></button>
                         {n > 0 && <span className="absolute -top-2 -right-2 z-30 min-w-[1.5rem] h-6 px-1 rounded-full bg-cyan-500 text-slate-900 text-xs font-bold flex items-center justify-center shadow-lg">×{n}</span>}
                         <div className="absolute inset-0 z-20 bg-cyan-500/25 opacity-0 group-hover:opacity-100 transition rounded-lg flex items-center justify-center pointer-events-none">
                           <Plus className="text-white drop-shadow" />
@@ -277,9 +281,10 @@ export function DeckBuilder({ onBack, onPlay }: { onBack: () => void; onPlay?: (
                   {groups.map(({ id, n, c }) => (
                     <div key={id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 bg-slate-800/60 hover:bg-slate-700/70 transition group">
                       <span className="w-1.5 self-stretch rounded-full shrink-0" style={{ background: TYPE_COL[c.type] }} />
-                      <CardView card={c} flag={flagOf(c.flagId)} width="30px" hideText />
+                      <button type="button" onClick={() => setInspectCard(c)} title="ดูความสามารถของการ์ด" className="shrink-0"><CardView card={c} flag={flagOf(c.flagId)} width="30px" hideText /></button>
                       <span className="w-6 h-6 rounded-full bg-amber-400 text-slate-900 text-xs font-bold flex items-center justify-center shrink-0" title="Cost">{c.callCost}</span>
-                      <span className="text-sm flex-1 truncate">{c.name}</span>
+                      <button type="button" onClick={() => setInspectCard(c)} title="ดูความสามารถของการ์ด" className="text-sm flex-1 truncate text-left hover:text-cyan-300">{c.name}</button>
+                      <button type="button" onClick={() => setInspectCard(c)} title="ดูความสามารถของการ์ด" className="text-slate-500 hover:text-cyan-300 shrink-0"><Info size={13} /></button>
                       {buddyIds.includes(id) && <Star size={12} className="text-amber-400 shrink-0" fill="currentColor" />}
                       <div className="flex items-center gap-1 shrink-0">
                         <button onClick={() => removeCard(editing.cardIds.lastIndexOf(id))} className="w-6 h-6 rounded-md bg-slate-700 hover:bg-red-800 flex items-center justify-center"><Minus size={12} /></button>
@@ -293,6 +298,13 @@ export function DeckBuilder({ onBack, onPlay }: { onBack: () => void; onPlay?: (
             </div>
           </div>
         </div>
+        {inspectCard && (
+          <CardInspectDialog
+            card={inspectCard} flag={flagOf(inspectCard.flagId)} isBuddy={buddyIds.includes(inspectCard.id)} count={counts[inspectCard.id] || 0}
+            onAdd={() => addCard(inspectCard.id)} onRemove={() => { const i = editing.cardIds.lastIndexOf(inspectCard.id); if (i >= 0) removeCard(i); }}
+            onClose={() => setInspectCard(null)}
+          />
+        )}
       </ScreenShell>
     );
   }
