@@ -589,10 +589,14 @@ function runSkills(
         case "draw": mDraw(g, side, n); break;
         case "addGauge": mCharge(g, side, n); break;
         case "addLife": mLife(g, side, n); break;
-        case "reduceLife":
-          log(g, `${card.name} ทำดาเมจตรง ${n}`);
-          mLife(g, opp, -n);
+        case "reduceLife": {
+          const cut = g.spellReduce && g.spellReduce.side === opp ? Math.min(n, g.spellReduce.by) : 0;
+          if (cut > 0) log(g, `Counter ลดดาเมจจาก ${card.name}: ${n} → ${n - cut}`);
+          if (n - cut <= 0) { log(g, `${card.name} ทำดาเมจตรงไม่ได้ — ถูกลดเหลือ 0`); break; }
+          log(g, `${card.name} ทำดาเมจตรง ${n - cut}`);
+          mLife(g, opp, -(n - cut));
           break;
+        }
         case "destroyOpponentMonster": {
           const order = [1, 0, 2];
           const targets = [...g[opp].monsters]
@@ -972,6 +976,12 @@ function runSkills(
           };
           log(g, `${card.name}: ${nameOf(side)} ดูการ์ดบนสุดของกอง ${cards.length} ใบ`);
           return; // หยุดรอผู้เล่นเลือก แล้วค่อยไปต่อ
+        }
+        case "reduceDamage": {
+          if (g.battle) { g.battle.reduceBy = (g.battle.reduceBy ?? 0) + n; log(g, `${card.name} ลดความเสียหายที่จะได้รับลง ${n} หน่วย (รวมลด ${g.battle.reduceBy})`); }
+          else if (g.spellWindow) { g.spellWindow.reduceBy = (g.spellWindow.reduceBy ?? 0) + n; log(g, `${card.name} ลดดาเมจจากเวทที่จะได้รับลง ${n} หน่วย (รวมลด ${g.spellWindow.reduceBy})`); }
+          else log(g, `${card.name}: ไม่มีการโจมตีหรือเวทให้ลดความเสียหาย — ไม่มีผล`);
+          break;
         }
         case "negateAttack":
           if (g.battle) { g.battle.negated = true; log(g, `${card.name} ยกเลิกการโจมตี!`); fx(g, { k: "negate", side }); }
@@ -2616,7 +2626,9 @@ function resolveSpell(g: GameState) {
   if (w.negated) { log(g, `${card.name} ถูกยกเลิก ไม่มีผล`); return; }
   const trig = castTrigger(card);
   if (!trig) { log(g, `${card.name} ไม่มีผลที่ทำงานตอนร่าย`); return; }
+  g.spellReduce = w.reduceBy && w.reduceBy > 0 ? { side: other(w.casterSide), by: w.reduceBy } : null;
   applyEffects(g, w.casterSide, card, trig);
+  g.spellReduce = null;
 }
 
 // หลังใช้ Counter 1 ใบ: ถ้ามีการเลือกการ์ดค้างให้รอก่อน ไม่งั้นถ้าไม่มี Counter เหลือให้ปิดจังหวะ
@@ -2751,7 +2763,7 @@ export function counterAct(state: GameState, side: Side, opt: CounterOption): Re
 /* (นอกจังหวะที่กำลังรอ Counter ของการโจมตี/เวท)                       */
 /* ------------------------------------------------------------------ */
 // เอฟเฟกต์ที่มีความหมายเฉพาะตอนมีการโจมตี/เวทกำลังรอ — ใช้นอกจังหวะไม่ได้ผล จึงไม่เสนอให้กดใช้ลอย ๆ
-const WINDOW_ONLY_EFFECTS = new Set<string>(["negateAttack", "destroyAttacker", "restAttacker", "negateSpell"]);
+const WINDOW_ONLY_EFFECTS = new Set<string>(["negateAttack", "destroyAttacker", "restAttacker", "negateSpell", "reduceDamage"]);
 const usableAnytime = (card: Card, trig: AutoTrigger) =>
   counterSkills(card, trig, null).some(sk => sk.effects.some(e => e.type !== "nullifyProofSelf" && !WINDOW_ONLY_EFFECTS.has(e.type)));
 
@@ -3036,6 +3048,9 @@ function resolveBattle(g: GameState) {
   }, { power: 0, critical: 0 });
   const penetrate = parts.some(x => hasKeyword(x.card, "penetrate"));
   const chosen = b.target;
+  // Counter "ลดความเสียหาย": ผู้ป้องกันได้รับดาเมจ (Critical รวม) น้อยลง — ใช้กับดาเมจใส่ผู้เล่นทั้งแบบปกติและ Penetrate
+  const cutBy = Math.max(0, b.reduceBy ?? 0);
+  const dmgAfter = (full: number) => Math.max(0, full - cutBy);
   const linkNote = parts.length > 1 ? ` (Link Attack รวม Power ${total.power} / Critical ${total.critical})` : "";
 
   if (chosen.kind === "monster") {
@@ -3078,9 +3093,10 @@ function resolveBattle(g: GameState) {
         if (alive) { applyEffects(g, side, card, "onDestroyEnemy", { fc }); fireSet(g, side, "onDestroyEnemy", { fc }); }
       });
       if (penetrate && chosen.position === 1 && !g.winner) {
-        log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}`);
-        mLife(g, oppSide, -total.critical);
-        if (!g.winner) parts.forEach(({ fc, card }) => {
+        const pen = dmgAfter(total.critical);
+        log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${pen} (Counter ลด ${cutBy})` : ""}`);
+        if (pen > 0) mLife(g, oppSide, -pen);
+        if (pen > 0 && !g.winner) parts.forEach(({ fc, card }) => {
           const alive = me.monsters.some(m => m.uid === fc.uid) || me.item?.uid === fc.uid;
           if (alive) { applyEffects(g, side, card, "onDamage", { fc }); fireSet(g, side, "onDamage", { fc }); }
         });
@@ -3095,9 +3111,10 @@ function resolveBattle(g: GameState) {
       log(g, `🛡 ${guardCard!.name} ป้องกันไว้! Power ${total.power} < Def ${guardDef} → ผู้เล่นไม่ได้รับดาเมจ${linkNote}`);
     } else {
       if (guardDef > 0) log(g, `${guardCard!.name} ป้องกันไม่ไหว (Power ${total.power} ≥ Def ${guardDef})`);
-      log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${linkNote}`);
-      mLife(g, oppSide, -total.critical);
-      if (!g.winner) parts.forEach(({ fc, card }) => {
+      const dealt = dmgAfter(total.critical);
+      log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${dealt} (Counter ลด ${cutBy})` : ""}${linkNote}`);
+      if (dealt > 0) mLife(g, oppSide, -dealt);
+      if (dealt > 0 && !g.winner) parts.forEach(({ fc, card }) => {
         const alive = me.monsters.some(m => m.uid === fc.uid) || me.item?.uid === fc.uid;
         if (alive) { applyEffects(g, side, card, "onDamage", { fc }); fireSet(g, side, "onDamage", { fc }); }
       });
@@ -3161,6 +3178,41 @@ export function sandboxMoveCard(
   }
 
   log(g, `[Sandbox] ${nameOf(side)} ย้ายการ์ดจาก ${from} ไป ${to}`);
+  return g;
+}
+
+// Sandbox: วางการ์ดจากมือ / สุสาน / เกจ / เด็ค ลงสนามฟรี (ไม่จ่าย Call Cost ไม่เช็กเงื่อนไข/Size ไม่รันเอฟเฟกต์ตอนลง)
+// to = ช่องมอนสเตอร์ (ถ้ามีการ์ดอยู่แล้วจะส่งใบเดิมลงสุสาน) / ช่องไอเทม (ไอเทมเดิมลงสุสาน) / ช่อง Set — วางการ์ดชนิดไหนก็ได้ ใช้จัดสนามเพื่อทดสอบ
+export type SandboxPlaceFrom = "hand" | "dropZone" | "gauge" | "deck";
+export type SandboxPlaceTo = { kind: "monster"; position: number } | { kind: "item" } | { kind: "set" };
+export function sandboxPlace(state: GameState, side: Side, from: SandboxPlaceFrom, index: number, to: SandboxPlaceTo): GameState {
+  const g = structuredClone(state);
+  const p = g[side];
+  let cardId: string | undefined;
+  if (from === "hand") cardId = p.hand.splice(index, 1)[0];
+  else if (from === "dropZone") cardId = p.dropZone.splice(index, 1)[0];
+  else if (from === "gauge") { cardId = p.gaugePile.splice(index, 1)[0]; syncGauge(p); }
+  else cardId = p.deck.splice(index, 1)[0];
+  if (!cardId) return state;
+  const name = getCard(cardId)?.name ?? "การ์ด";
+  if (to.kind === "monster") {
+    const old = p.monsters.find(m => m.position === to.position);
+    if (old) {
+      p.dropZone.push(old.cardId, ...old.soul);
+      p.monsters = p.monsters.filter(m => m.uid !== old.uid);
+      log(g, `[Sandbox] ${getCard(old.cardId)?.name ?? "มอนสเตอร์เดิม"} ถูกแทนที่ลงสุสาน`);
+    }
+    p.monsters.push(newFieldCard(cardId, to.position));
+    log(g, `[Sandbox] ${nameOf(side)} วาง ${name} ลงช่องมอนสเตอร์`);
+  } else if (to.kind === "item") {
+    if (p.item) { p.dropZone.push(p.item.cardId, ...p.item.soul); log(g, `[Sandbox] ${getCard(p.item.cardId)?.name ?? "ไอเทมเดิม"} ถูกแทนที่ลงสุสาน`); }
+    p.item = newFieldCard(cardId, 0);
+    log(g, `[Sandbox] ${nameOf(side)} วาง ${name} ลงช่องไอเทม`);
+  } else {
+    p.setZone.push(cardId);
+    log(g, `[Sandbox] ${nameOf(side)} วาง ${name} ลงช่อง Set`);
+  }
+  recalcAuras(g);
   return g;
 }
 

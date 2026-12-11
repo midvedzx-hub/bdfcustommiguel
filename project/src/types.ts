@@ -50,6 +50,7 @@ export type AutoEffectType =
   | "cannotLose"              // ตราบที่การ์ดนี้อยู่ในสนาม เราจะไม่แพ้ด้วยอะไรทั้งสิ้น (Life เหลือ 0 / เด็คหมด) — ถูก Nullify แล้วจะไม่มีผล
   | "indestructible"          // ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้ (เอฟเฟกต์ทำลาย / Counter / Counterattack — ไม่รวมการต่อสู้ ใช้ Battle Proof) — ถูก Nullify แล้วจะไม่มีผล
   | "unnullifiable"           // ไม่สามารถถูกยกเลิกความสามารถ (Nullify) ได้
+  | "reduceDamage"            // Counter: ลดความเสียหายที่ได้รับลง N หน่วย (ตอนศัตรูโจมตีที่ตัวเรา / ร่ายเวทดาเมจตรง) — ใช้นอกจังหวะไม่มีผล
   | "negateAttack"            // (Counter) ยกเลิกการโจมตีนั้น
   | "destroyAttacker"         // (Counter) ทำลายผู้โจมตี
   | "restAttacker"            // (Counter) Rest ผู้โจมตี
@@ -133,6 +134,7 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "cannotLose", label: "ตราบที่การ์ดนี้อยู่ในสนาม เราจะไม่แพ้ด้วยอะไรทั้งสิ้น", hint: "ใส่ 1" },
   { value: "indestructible", label: "ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้", hint: "ใส่ 1" },
   { value: "unnullifiable", label: "ไม่สามารถถูกยกเลิกความสามารถได้", hint: "ใส่ 1" },
+  { value: "reduceDamage", label: "Counter: ลดความเสียหายที่ได้รับลง N หน่วย", hint: "จำนวนที่ลด" },
   { value: "negateAttack", label: "[Counter] ยกเลิกการโจมตี", hint: "ใส่ 1" },
   { value: "destroyAttacker", label: "[Counter] ทำลายผู้โจมตี", hint: "ใส่ 1" },
   { value: "restAttacker", label: "[Counter] Rest ผู้โจมตี", hint: "ใส่ 1" },
@@ -289,6 +291,7 @@ export interface Card {
   critical: number;
   callCost: number;
   callCostType: "Gauge" | "Life";
+  extraFlagIds?: string[];         // World เพิ่มเติมของการ์ด (Dual World = 1 ตัว, Triple World = 2 ตัว ...) นอกเหนือจาก flagId หลัก
   castTiming?: "own" | "opponent" | "both"; // เฉพาะ Impact: ร่ายได้ใน Final Phase ของใคร (own = ของเรา [ค่าเริ่มต้น] · opponent = ของคู่แข่ง · both = ทั้งสองฝั่ง)
   castOppLifeMax?: number;         // เฉพาะ Impact: ร่ายได้เมื่อ Life ของศัตรูเหลือเท่านี้หรือต่ำกว่า (ไม่ใส่ = ไม่มีเงื่อนไข)
   monsterImpact?: boolean;         // มอนสเตอร์ไม้ตาย (Impact Monster): ลงสนามด้วยการ "Impact Call" ใน Final Phase เท่านั้น (เทิร์นละ 1 ใบ, จ่าย Call Cost ปกติ, นับเป็นการร่าย Impact) หรือถูกเอฟเฟกต์เรียกลงสนามได้ทุกเฟส
@@ -403,6 +406,7 @@ export interface BattleState {
   linkUids: string[];      // ผู้โจมตีทั้งหมด (รวมตัวนำ) ถ้ามากกว่า 1 = Link Attack
   target: AttackTarget;
   negated: boolean;
+  reduceBy?: number;       // Counter ลดความเสียหายที่ผู้ป้องกันจะได้รับจากการโจมตีนี้ลงกี่หน่วย (รวมทุกใบ)
   triggered?: boolean;     // เอฟเฟกต์ "เมื่อโจมตี" ของผู้โจมตีทำงานแล้ว (ทำงานหลังจังหวะ Counter ไม่ใช่ตอนประกาศ)
 }
 
@@ -484,6 +488,7 @@ export interface GameState {
   rules: RuleSet;
   mulligan: { host: boolean; guest: boolean }; // เลือกเปลี่ยนมือเริ่มต้นเสร็จแล้วหรือยัง
   battle: BattleState | null;
+  spellReduce?: { side: "host" | "guest"; by: number } | null; // ระหว่างเวทกำลังทำงาน: ดาเมจตรงที่ฝั่งนี้ได้รับถูกลดลงตามจำนวนนี้ (จาก Counter reduceDamage)
   spellWindow?: SpellWindow | null; // รอฝั่งตรงข้ามตัดสินใจ Counter ต่อเวทที่เพิ่งร่าย
   pendingLook?: PendingLook | null; // รอผู้เล่นเลือกการ์ดหลังดูกอง
   pendingZoneCall?: {                   // รอผู้เล่นเลือกมอนสเตอร์จากสุสาน/เด็คเพื่อคอลลงสนาม (callFromZone)
@@ -645,4 +650,13 @@ export function impactCastCondText(card: Pick<Card, "type" | "castTiming" | "cas
   const life = card.castOppLifeMax !== undefined && card.castOppLifeMax !== null ? `เมื่อ Life ของศัตรูเหลือ ${card.castOppLifeMax} หรือต่ำกว่า` : "";
   if (!when && !life) return "";
   return `ร่ายได้ใน ${when || "Final Phase ของเรา"}${life ? ` ${life}` : ""}`;
+}
+
+// World ทั้งหมดของการ์ด (หลัก + เพิ่มเติม ไม่ซ้ำ ตัดค่าว่าง) — การ์ด Dual World / Triple World ฯลฯ
+export function cardWorldIds(card: { flagId: string; extraFlagIds?: string[] } | undefined | null): string[] {
+  if (!card) return [];
+  return [...new Set([card.flagId, ...(card.extraFlagIds ?? [])].filter(Boolean))];
+}
+export function worldCountLabel(n: number): string {
+  return n === 2 ? "Dual World" : n === 3 ? "Triple World" : n === 4 ? "Quad World" : n > 4 ? `${n}-World` : "";
 }

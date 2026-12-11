@@ -74,6 +74,7 @@ export function effectText(e: AutoEffect): string {
       const w = e.dropCallTurns === "mine" ? "ตอนเริ่มเทิร์นของเรา" : e.dropCallTurns === "opp" ? "ตอนเริ่มเทิร์นของศัตรู" : "ตอนเริ่มเทิร์นของทุกฝ่าย";
       return `เมื่อการ์ดนี้อยู่ในสุสาน ${w} สามารถ Call การ์ดนี้ลงสนามโดยไม่จ่าย Call Cost ได้`;
     }
+    case "reduceDamage": return `Counter: ลดความเสียหายที่ได้รับลง ${v} หน่วย (จากการโจมตีหรือเวทดาเมจที่ศัตรูใช้ตอนนี้)`;
     case "requireOnField": {
       const nm = (e.refName ?? "").split(",").map(x => x.trim()).filter(Boolean);
       const zt = (e.reqZones && e.reqZones.length ? e.reqZones : ["field"]).map(z => z === "field" ? "สนาม" : z === "hand" ? "มือ" : "สุสาน").join("หรือ");
@@ -261,6 +262,7 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้", skill: { trigger: "continuous", effects: [{ type: "indestructible", value: 1 }] } },
   { label: "ไม่สามารถถูกยกเลิกความสามารถได้", skill: { trigger: "continuous", effects: [{ type: "unnullifiable", value: 1 }] } },
   { label: "ตราบที่การ์ดนี้อยู่ในสนาม เราไม่แพ้ด้วยอะไรทั้งสิ้น", skill: { trigger: "continuous", effects: [{ type: "cannotLose", value: 1 }] } },
+  { label: "Counter: ลดความเสียหายที่ได้รับ 2", skill: { trigger: "onCounter", effects: [{ type: "reduceDamage", value: 2 }] } },
   { label: "Soulguard", skill: { trigger: "continuous", effects: [{ type: "soulguard", value: 1 }] } },
   { label: "Lifelink 1 (ตายแล้วโดนดาเมจ)", skill: { trigger: "continuous", effects: [{ type: "lifelink", value: 1 }] } },
   { label: "ร่าย: ถ้ามีการ์ด X ในสนาม → เลือกการ์ดจากมือ/สุสานเข้า Soul 1", skill: { trigger: "onCast", effects: [{ type: "requireOnField", value: 1, refName: "" }, { type: "chooseAddSoul", value: 1, soulSrc: "handDrop" }] } },

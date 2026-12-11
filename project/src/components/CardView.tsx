@@ -3,6 +3,8 @@ import type { Card, Flag } from "@/types";
 import { isMonsterImpact } from "@/types";
 import { customTextList } from "@/types";
 import { getFlagColor, skillLines, keywordBadges, costText } from "@/game/helpers";
+import { lookupFlag } from "@/storage";
+import { cardWorldIds } from "@/types";
 
 export type CardSize = "xs" | "sm" | "md" | "lg" | "xl";
 
@@ -140,6 +142,20 @@ export function CardView({
     );
   }
 
+  // การ์ด Dual World ขึ้นไป: World หลัก + World เพิ่มเติม — กรอบการ์ดไล่สีตาม World, ชื่อ World แสดงต่อกัน
+  // (ในเกม prop flag อาจเป็น Flag ของผู้เล่น ไม่ใช่ของการ์ด จึงใช้ World ของการ์ดเองเมื่อเป็นการ์ดหลาย World)
+  const worldFlags: Flag[] = (() => {
+    const out: Flag[] = [];
+    if ((card.extraFlagIds?.length ?? 0) > 0) {
+      cardWorldIds(card).forEach(id => { const f = lookupFlag(id) ?? (flag?.id === id ? flag : undefined); if (f && !out.some(o => o.id === f.id)) out.push(f); });
+    }
+    if (out.length === 0 && flag) out.push(flag);
+    return out;
+  })();
+  const multiWorld = worldFlags.length > 1;
+  const frameBorder: CSSProperties = multiWorld
+    ? { border: "0.22em solid transparent", background: `linear-gradient(#0b1220, #0b1220) padding-box, linear-gradient(135deg, ${worldFlags.map(f => getFlagColor(f)).join(", ")}) border-box` }
+    : { border: `0.22em solid ${color}`, background: "#0b1220" };
   const compact = hideText ?? (parseFloat(w) < 100 && !w.startsWith("var") && !w.startsWith("min") && !w.startsWith("calc"));
   // Flavor Text: กล่องแยกของตัวเอง (ไม่อยู่ในกล่องความสามารถ จึงไม่ถูกตัดทิ้งเมื่อความสามารถยาว)
   const flavor = card.flavorText?.trim() ?? "";
@@ -159,7 +175,7 @@ export function CardView({
   const badges = keywordBadges(card);
   const cost = costText(card);
   const tagA = card.attribute?.trim();
-  const tagB = flag?.name;
+  const tagB = worldFlags.length > 0 ? worldFlags.map(f => f.name).join(" / ") : flag?.name;
 
   /* ---------------- Monster ---------------- */
   if (card.type === "Monster") {
@@ -167,7 +183,7 @@ export function CardView({
     const guard = soulguardCost(card);
     const vert = (color: string, v: number): CSSProperties => ({ writingMode: "vertical-rl", transform: "rotate(180deg)", fontSize: vertSize(v, compact), lineHeight: 1, whiteSpace: "nowrap", color, ...stroke });
     return (
-      <div onClick={onClick} {...dnd} className={`${common} flex flex-col`} style={{ ...base, border: `0.22em solid ${color}`, background: "#0b1220" }}>
+      <div onClick={onClick} {...dnd} className={`${common} flex flex-col`} style={{ ...base, ...frameBorder }}>
         {card.image
           ? <img src={card.image} alt={card.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
           : <div className="absolute inset-0 flex items-center justify-center text-slate-600" style={{ fontSize: "0.9em", background: `linear-gradient(160deg, ${color}55, #0b1220)` }}>No Image</div>}
@@ -282,7 +298,7 @@ export function CardView({
   );
 
   return (
-    <div onClick={onClick} {...dnd} className={`${common} flex flex-col`} style={{ ...box, border: `0.22em solid ${color}`, background: "#0b1220" }}>
+    <div onClick={onClick} {...dnd} className={`${common} flex flex-col`} style={{ ...box, ...frameBorder }}>
       {card.image
         ? <img src={card.image} alt={card.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
         : <div className="absolute inset-0 flex items-center justify-center text-slate-600" style={{ fontSize: "0.9em", background: `linear-gradient(160deg, ${color}55, #0b1220)` }}>No Image</div>}

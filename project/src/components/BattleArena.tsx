@@ -5,7 +5,7 @@ import {
   Copy, LogIn, Users, RefreshCw, Wrench, X, Shield, Star, AlertTriangle, Link2, Eye,
 } from "lucide-react";
 import type { GameState, Card, Flag, Deck, SyncMessage, RuleSet, FieldCard, AutoSkill } from "@/types";
-import { TRIGGER_LABELS, customTextList, callCostLabel, canTransform, transformCostLabel, isMonsterImpact, matchesType, callSelfEffect, impactCastCondText } from "@/types";
+import { callCostAmounts, TRIGGER_LABELS, customTextList, callCostLabel, canTransform, transformCostLabel, isMonsterImpact, matchesType, callSelfEffect, impactCastCondText } from "@/types";
 import { DEFAULT_RULES, deckBuddies } from "@/types";
 import type { SoulPick, StatExplain } from "@/game/engine";
 import { explainFc , setPlayerNames, nameOf } from "@/game/engine";
@@ -14,13 +14,13 @@ import { keywordValue,
   callMonster, impactCall, castSpell, equipItem, setCard, moveMonster, declareAttack, endTurn, drawPhase, chargeAndDraw,
   goToAttack, goToFinal, mulligan, callSoulCap, freeCallPositions, resolveFreeCall, zoneCallOptions, resolveZoneCall, transformCard, legalTargets, statsOf, counterOptions, callSelfSlots, impactCastProblem, effCostCard, soulCallOffers, useSoulCall, counterCardOf, counterAct, counterExtraCostLabel, handPlayability, counterBlockedHand, counterHandCost, counterSkillLabel, freeCounterOptions, useCounterAnytime,
   passCounter, maxAttacks, hasKeyword, changeLife, addGauge, addLog, POSITION_NAMES,
-  sandboxMoveCard, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
+  sandboxMoveCard, sandboxPlace, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
   sandboxAdjustStat, sandboxAdjustSize, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
   maskForSpectator, collectPublicCardIds,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
 } from "@/game/engine";
-import { getFlags, getCards, getDecks } from "@/storage";
+import { getFlags, getCards, getDecks, remoteFlags } from "@/storage";
 import { FlagInfoDialog } from "@/components/FlagInfo";
 import { getFlagColor, hasCounter, skillLines, keywordBadges, costText, effectText, KEYWORD_HELP, TRIGGER_HELP } from "@/game/helpers";
 import { mp } from "@/game/multiplayer";
@@ -32,6 +32,7 @@ import { FxLayer, Banner } from "@/components/FxLayer";
 import { playSfx } from "@/game/sfx";
 import { AudioControl } from "@/components/AudioControl";
 import { CustomizeControl } from "@/components/CustomizeControl";
+import { kv } from "@/kv";
 import { getPlaymat, playmatBackground, subscribePlaymat, sanitizePlaymat, shrinkDataUrl } from "@/game/playmat";
 import type { PlaymatSettings } from "@/game/playmat";
 import { buildSave, saveGame, clearSavedGame, type SavedGame } from "@/game/savegame";
@@ -53,11 +54,27 @@ type MenuTarget =
   | { kind: "field"; side: Side; uid: string }
   | { kind: "set"; side: Side; index: number }
   | { kind: "drop"; side: Side }
+  | { kind: "gauge"; side: Side }
   | { kind: "deck"; side: Side }
   | { kind: "soul"; side: Side; uid: string }
   | { kind: "deckView"; side: Side; mode: "search" | "top"; n: number; soulUid?: string }
   | null;
 type Drag = { kind: "hand"; index: number } | { kind: "unit"; uid: string } | null;
+
+// ปุ่มวางการ์ดลงสนามฟรี (Sandbox): กลาง / ซ้าย / ขวา / ไอเทม / Set
+function PlaceButtons({ label, onPlace }: { label?: string; onPlace: (to: SandboxPlaceTo) => void }) {
+  const b = "bg-emerald-800 hover:bg-emerald-700 rounded px-1.5 py-0.5 text-[10px] leading-none";
+  return (
+    <div className="flex flex-wrap items-center gap-1 justify-center">
+      {label && <span className="text-[10px] text-emerald-300">{label}</span>}
+      <button title="วางลงช่องมอนสเตอร์กลาง (ฟรี)" onClick={() => onPlace({ kind: "monster", position: 1 })} className={b}>กลาง</button>
+      <button title="วางลงช่องมอนสเตอร์ซ้าย (ฟรี)" onClick={() => onPlace({ kind: "monster", position: 0 })} className={b}>ซ้าย</button>
+      <button title="วางลงช่องมอนสเตอร์ขวา (ฟรี)" onClick={() => onPlace({ kind: "monster", position: 2 })} className={b}>ขวา</button>
+      <button title="วางลงช่องไอเทม (ฟรี)" onClick={() => onPlace({ kind: "item" })} className={b}>ไอเทม</button>
+      <button title="วางลงช่อง Set (ฟรี)" onClick={() => onPlace({ kind: "set" })} className={b}>Set</button>
+    </div>
+  );
+}
 
 // แคชผลเช็กว่าการ์ดในมือเล่นได้ไหม (ผูกกับอ็อบเจ็กต์สถานะ — เปลี่ยนสถานะเมื่อไหร่ก็คำนวณใหม่) กันคำนวณซ้ำทุกครั้งที่เลื่อนเมาส์
 const playCache = new WeakMap<object, Map<string, { ok: boolean; reason: string }>>();
@@ -106,6 +123,20 @@ function stripFlags(flag?: Flag): { [id: string]: Flag } {
   return flag ? { [flag.id]: { ...flag, image: "" } } : {};
 }
 
+// Flag ของเด็ค + World เพิ่มเติมของการ์ด Dual World ในเด็ค (ส่งให้เพื่อนเพื่อแสดงชื่อ/สี World บนการ์ดได้ครบ)
+function stripFlagsFor(flag: Flag | undefined, deck: Deck, cards: Card[]): { [id: string]: Flag } {
+  const out = stripFlags(flag);
+  const all = getFlags();
+  [...deck.cardIds, ...deckBuddies(deck)].forEach(cid => {
+    const c = cards.find(x => x.id === cid);
+    (c?.extraFlagIds ?? []).forEach(fid => {
+      const f = all.find(x => x.id === fid);
+      if (f && !out[fid]) out[fid] = { ...f, image: "" };
+    });
+  });
+  return out;
+}
+
 // รูปที่ใหญ่มาก (เช่น GIF หลาย MB) ส่งให้เพื่อนทั้งไฟล์จะช้าและค้าง — ส่งเป็นภาพนิ่งเฟรมแรกที่ย่อแล้วแทน (ของเรายังเคลื่อนไหวตามปกติ)
 const WIRE_IMG_MAX_CHARS = 1_500_000;
 async function wireImage(image: string): Promise<string> {
@@ -133,7 +164,7 @@ function sendImages(deck: Deck, cards: Card[], flag?: Flag) {
   })();
 }
 
-const _remoteFlagCache: { [id: string]: Flag } = {};
+const _remoteFlagCache = remoteFlags; // ใช้ที่เก็บร่วมกับ CardView (หาชื่อ/สี World ของการ์ด Dual World ฝั่งเพื่อน)
 
 /* ------------------------------------------------------------------ */
 /* Playmat primitives (ตามแผ่นเล่น Buddyfight)                         */
@@ -481,6 +512,9 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [pmVer, playmatTick] = useState(0); // ธีมสนามของเรา (ตกแต่ง) เปลี่ยนแล้ววาดใหม่ + ส่งให้เพื่อน
   const [peerMat, setPeerMat] = useState<PlaymatSettings | null>(null); // ธีมสนามที่เพื่อนตั้ง (รับมา)
   useEffect(() => subscribePlaymat(() => playmatTick(n => n + 1)), []);
+  // เรียงการ์ดในมือ (เฉพาะการแสดงผลในเครื่องเรา ไม่กระทบลำดับจริงในเกม ไม่ส่งให้เพื่อน) — จำค่าที่เลือกไว้
+  const [handSort, setHandSortState] = useState<string>(() => { try { return kv.getItem("cbf_hand_sort") || "none"; } catch { return "none"; } });
+  const setHandSort = (v: string) => { setHandSortState(v); try { kv.setItem("cbf_hand_sort", v); } catch { /* ignore */ } };
   const [soulAsk, setSoulAsk] = useState<{ i: number; pos: number; cap: number; n: number } | null>(null); // ถามจำนวน Soul Charge (กี่ใบก็ได้) ก่อนลงสนาม
   const [soulTarget, setSoulTarget] = useState<string | null>(null); // เลือกการ์ดที่จะรับ Soul แล้ว (ขั้นที่ 2: เลือกใบจากมือ/สุสาน)
   const [soulPicks, setSoulPicks] = useState<SoulPick[]>([]);
@@ -735,7 +769,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           setConnected(true);
           setDropped(false);
           setShowRoomDialog(false);
-          mp.send({ type: "state", state: live, name: myNameRef.current, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
+          mp.send({ type: "state", state: live, name: myNameRef.current, cards: collectCards(hostDeck, allCards), flags: stripFlagsFor(hostFlag, hostDeck, allCards) });
           sendImages(hostDeck, allCards, hostFlag);
           setNotice({ title: "เพื่อนกลับเข้าห้องแล้ว", msg: "เล่นต่อจากสถานะเดิมได้เลย" });
           return;
@@ -750,7 +784,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         setSynced(true);
         setConnected(true);
         setShowRoomDialog(false);
-        mp.send({ type: "state", state: gs, name: myNameRef.current, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
+        mp.send({ type: "state", state: gs, name: myNameRef.current, cards: collectCards(hostDeck, allCards), flags: stripFlagsFor(hostFlag, hostDeck, allCards) });
         sendImages(hostDeck, allCards, hostFlag);
         return;
       }
@@ -1078,7 +1112,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     mp.joinRoom(id)
       .then(() => {
         setRoomId(id);
-        mp.send({ type: "hello", name: myNameRef.current, deck: hostDeck, cards: collectCards(hostDeck, allCards), flags: stripFlags(hostFlag) });
+        mp.send({ type: "hello", name: myNameRef.current, deck: hostDeck, cards: collectCards(hostDeck, allCards), flags: stripFlagsFor(hostFlag, hostDeck, allCards) });
         sendImages(hostDeck, allCards, hostFlag);
       })
       .catch(() => { if (!liveGameRef.current) { roleRef.current = "host"; setRole("host"); } }); // เล่นต่อ/ต่อกลับ: ห้ามสลับบทบาท
@@ -1372,6 +1406,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             <div className="absolute top-0.5 right-0.5 flex gap-0.5 z-20">
               <button title="Charge +1" onClick={() => doAction(s => addGauge(s, side, 1))} className="p-0.5 bg-amber-800 hover:bg-amber-600 rounded"><Plus size={11} /></button>
               <button title="จ่ายเกจ 1" onClick={() => doAction(s => sandboxPayGauge(s, side, 1))} className="p-0.5 bg-slate-800 hover:bg-slate-600 rounded"><Minus size={11} /></button>
+              <button title="ดู/จัดการการ์ดในเกจ" onClick={() => p.gaugePile.length > 0 && setMenuTarget({ kind: "gauge", side })} className="p-0.5 bg-slate-800 hover:bg-slate-600 rounded"><Eye size={11} /></button>
             </div>
           )}
         </RectZone>
@@ -1520,11 +1555,40 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const flag = flagOf(p.flagId);
     const hw = isMine ? "calc(var(--cw) * 0.95)" : "calc(var(--cw) * 0.5)";
     const overlap = p.hand.length > 8 ? "-0.4" : p.hand.length > 6 ? "-0.2" : "0.08";
+    // ลำดับที่แสดง (ดัชนีจริงในมือ) — เรียงตามที่เลือก ปุ่ม/เมนูยังอ้างดัชนีจริงเสมอ
+    const order = p.hand.map((_, i) => i);
+    if (isMine && handSort !== "none" && order.length > 1) {
+      const TYPE_RANK: Record<string, number> = { Monster: 0, Item: 1, Spell: 2, Impact: 3 };
+      const costOf = (c?: Card) => { if (!c) return 99; const a = callCostAmounts(c); return a.gauge + a.life; };
+      const base = (a: number, b: number) => {
+        const ca = cardOf(p.hand[a]), cb = cardOf(p.hand[b]);
+        if (handSort === "name") return (ca?.name ?? "").localeCompare(cb?.name ?? "", "th") || a - b;
+        if (handSort === "cost") return costOf(ca) - costOf(cb) || (TYPE_RANK[ca?.type ?? ""] ?? 9) - (TYPE_RANK[cb?.type ?? ""] ?? 9) || (ca?.name ?? "").localeCompare(cb?.name ?? "", "th") || a - b;
+        if (handSort === "playable") {
+          const rank = (i: number) => (!game.winner && !chargePick && playOf(game, mySide, i).ok) ? 0 : freeOpts.some(o => o.zone === "hand" && o.index === i) ? 1 : 2;
+          return rank(a) - rank(b) || (TYPE_RANK[ca?.type ?? ""] ?? 9) - (TYPE_RANK[cb?.type ?? ""] ?? 9) || costOf(ca) - costOf(cb) || a - b;
+        }
+        // type
+        return (TYPE_RANK[ca?.type ?? ""] ?? 9) - (TYPE_RANK[cb?.type ?? ""] ?? 9) || costOf(ca) - costOf(cb) || (ca?.name ?? "").localeCompare(cb?.name ?? "", "th") || a - b;
+      };
+      order.sort(base);
+    }
     return (
-      <div className="flex justify-center items-end px-2" style={{ minHeight: isMine ? "calc(var(--cw) * 1.3)" : "calc(var(--cw) * 0.45)", paddingTop: isMine ? "1rem" : 0 }}>
+      <div className="relative flex justify-center items-end px-2" style={{ minHeight: isMine ? "calc(var(--cw) * 1.3)" : "calc(var(--cw) * 0.45)", paddingTop: isMine ? "1rem" : 0 }}>
+        {isMine && p.hand.length > 1 && (
+          <select value={handSort} onChange={e => setHandSort(e.target.value)} title="เรียงการ์ดในมือ (เฉพาะการแสดงผลในเครื่องเรา)"
+            className="absolute right-2 top-0 z-30 bg-slate-900/90 border border-slate-600 text-slate-200 text-[11px] rounded-md px-1.5 py-0.5 outline-none focus:border-cyan-500">
+            <option value="none">เรียง: ตามลำดับจั่ว</option>
+            <option value="type">เรียง: ชนิดการ์ด</option>
+            <option value="cost">เรียง: ค่า Call Cost</option>
+            <option value="name">เรียง: ชื่อ</option>
+            <option value="playable">เรียง: เล่นได้ก่อน</option>
+          </select>
+        )}
         {p.hand.length === 0 && <span className="text-slate-600 text-xs py-3">ไม่มีการ์ดในมือ</span>}
-        {p.hand.map((cid, i) => {
-          const style: CSSProperties = { marginLeft: i === 0 ? 0 : `calc(${hw} * ${overlap})` };
+        {order.map((i, k) => {
+          const cid = p.hand[i];
+          const style: CSSProperties = { marginLeft: k === 0 ? 0 : `calc(${hw} * ${overlap})` };
           if (!isMine) return <CardView key={i} faceDown width={hw} style={style} />;
           const card = cardOf(cid);
           if (!card) return <CardView key={i} faceDown width={hw} style={style} />;
@@ -1539,7 +1603,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             : isCounterNow ? "hand-counter"
             : turnActive && hint ? "opacity-70" : "";
           return (
-            <div key={i} className={`hand-card anim-draw group relative ${glow} rounded-lg`} style={{ ...style, animationDelay: `${Math.min(i, 8) * 45}ms` }} onMouseEnter={() => setHovered({ card, flagId: p.flagId })} title={hint || undefined}>
+            <div key={i} className={`hand-card anim-draw group relative ${glow} rounded-lg`} style={{ ...style, animationDelay: `${Math.min(k, 8) * 45}ms` }} onMouseEnter={() => setHovered({ card, flagId: p.flagId })} title={hint || undefined}>
               {(hint || play.ok || isCounterNow) && !sel && (
                 <div className={`pointer-events-none hidden group-hover:block absolute left-1/2 -translate-x-1/2 bottom-full mb-2 z-40 w-max max-w-[16rem] rounded-lg px-2.5 py-1.5 text-xs leading-snug shadow-xl border ${play.ok ? "bg-emerald-900/95 border-emerald-400 text-emerald-100" : isCounterNow && !hint ? "bg-sky-900/95 border-sky-400 text-sky-100" : "bg-slate-900/95 border-amber-500 text-amber-200"}`}>
                   {play.ok ? "✓ เล่นการ์ดใบนี้ได้ตอนนี้" : isCounterNow && !hint ? "⚡ ใช้เป็น Counter ได้ตอนนี้" : `✗ ${hint}${isCounterNow ? " (แต่ใช้เป็น Counter ได้)" : ""}`}
@@ -1620,6 +1684,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               <button onClick={() => { doAction(s => sandboxMoveCard(s, mySide, "hand", "gauge", handSel)); setHandSel(null); }} className={`${btn} bg-slate-800 hover:bg-slate-700 flex items-center gap-1`}><Zap size={12} /> เกจ</button>
               <button onClick={() => { doAction(s => sandboxMoveCard(s, mySide, "hand", "deckBottom", handSel)); setHandSel(null); }} className={`${btn} bg-slate-800 hover:bg-slate-700`}>⬇ ใต้เด็ค</button>
               <button onClick={() => { doAction(s => sandboxMoveCard(s, mySide, "hand", "deck", handSel)); setHandSel(null); }} className={`${btn} bg-slate-800 hover:bg-slate-700`}>⬆ บนเด็ค</button>
+              <PlaceButtons label="วางฟรี:" onPlace={to => { doAction(s => sandboxPlace(s, mySide, "hand", handSel, to)); setHandSel(null); }} />
             </>)}
             <button onClick={() => setHandSel(null)} className={`${btn} bg-slate-800 hover:bg-slate-700`}>ยกเลิก</button>
           </div>
@@ -2721,6 +2786,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                     <button className={act} onClick={() => take(s => sandboxMoveCard(s, side, "deck", "dropZone", e.i))}>สุสาน</button>
                     <button className={act} onClick={() => take(s => sandboxMoveCard(s, side, "deck", "gauge", e.i))}>เกจ</button>
                     {e.c?.type === "Monster" && <button className={act} onClick={() => take(s => sandboxMoveCard(s, side, "deck", "field", e.i))}>ลงสนาม</button>}
+                  <PlaceButtons onPlace={to => take(s => sandboxPlace(s, side, "deck", e.i, to))} />
                     <button className={act} onClick={() => take(s => sandboxMoveCard(s, side, "deck", "deckBottom", e.i))}>ใต้เด็ค</button>
                     {soulUid && <button className={`${act} !bg-violet-800`} onClick={() => take(s => addSoulAny(s, side, soulUid, "deck", e.i))}>→Soul</button>}
                   </div>
@@ -2740,6 +2806,34 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       );
     }
 
+    if (menuTarget.kind === "gauge") {
+      return (
+        <div ref={menuRef} className={`${box} max-w-[520px] max-h-[70vh] overflow-y-auto`}>
+          <h4 className="font-bold text-amber-300 mb-1 text-sm">เกจ ({p.gaugePile.length}) <span className="text-xs text-slate-500">(Sandbox)</span></h4>
+          <p className="text-[11px] text-slate-500 mb-3">การ์ดในกองเกจ — ย้ายไปที่อื่นหรือวางลงสนามฟรีได้ (ใบบนสุดคือใบที่จะถูกจ่ายก่อน)</p>
+          {p.gaugePile.length === 0 && <div className="text-xs text-slate-500">ไม่มีการ์ดในเกจ</div>}
+          <div className="flex flex-wrap gap-2">
+            {p.gaugePile.map((id, i) => {
+              const c = cardOf(id);
+              if (!c) return null;
+              return (
+                <div key={i} className="relative group" onMouseEnter={() => setHovered({ card: c, flagId: p.flagId })}>
+                  <CardView card={c} flag={flagOf(c.flagId) ?? flagOf(p.flagId)} size="sm" onClick={() => openInspect(c, p.flagId)} />
+                  <div className="flex gap-1 justify-center mt-1">
+                    <button title="ไปมือ" onClick={() => doAction(s => sandboxMoveCard(s, menuTarget.side, "gauge", "hand", i))} className="bg-cyan-700 hover:bg-cyan-600 rounded px-1.5 py-0.5 text-[10px] leading-none"><Hand size={10} /></button>
+                    <button title="ไปสุสาน" onClick={() => doAction(s => sandboxMoveCard(s, menuTarget.side, "gauge", "dropZone", i))} className="bg-slate-700 hover:bg-slate-600 rounded px-1.5 py-0.5 text-[10px] leading-none"><Trash2 size={10} /></button>
+                    <button title="ใส่ใต้กองเด็ค" onClick={() => doAction(s => sandboxMoveCard(s, menuTarget.side, "gauge", "deckBottom", i))} className="bg-slate-700 hover:bg-slate-600 rounded px-1.5 py-0.5 text-[10px] leading-none">⬇</button>
+                    <button title="ใส่บนกองเด็ค" onClick={() => doAction(s => sandboxMoveCard(s, menuTarget.side, "gauge", "deck", i))} className="bg-slate-700 hover:bg-slate-600 rounded px-1.5 py-0.5 text-[10px] leading-none">⬆</button>
+                  </div>
+                  <div className="mt-1"><PlaceButtons label="วางฟรี:" onPlace={to => doAction(s => sandboxPlace(s, menuTarget.side, "gauge", i, to))} /></div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
     if (menuTarget.kind === "drop") {
       return (
         <div ref={menuRef} className={`${box} max-w-[520px] max-h-[70vh] overflow-y-auto`}>
@@ -2751,13 +2845,14 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               return (
                 <div key={i} className="relative group" onMouseEnter={() => setHovered({ card: c, flagId: p.flagId })}>
                   <CardView card={c} flag={flagOf(c.flagId) ?? flagOf(p.flagId)} size="sm" onClick={() => openInspect(c, p.flagId)} />
-                  {sandbox && (
+                  {sandbox && (<>
                     <div className="flex gap-1 justify-center mt-1">
                       <button title="ไปมือ" onClick={() => doAction(s => sandboxMoveCard(s, menuTarget.side, "dropZone", "hand", i))} className="bg-cyan-700 hover:bg-cyan-600 rounded px-1.5 py-0.5 text-[10px] leading-none"><Hand size={10} /></button>
                       <button title="ใส่ใต้กองเด็ค" onClick={() => doAction(s => sandboxMoveCard(s, menuTarget.side, "dropZone", "deckBottom", i))} className="bg-slate-700 hover:bg-slate-600 rounded px-1.5 py-0.5 text-[10px] leading-none">⬇ ใต้เด็ค</button>
                       <button title="ใส่บนกองเด็ค" onClick={() => doAction(s => sandboxMoveCard(s, menuTarget.side, "dropZone", "deck", i))} className="bg-slate-700 hover:bg-slate-600 rounded px-1.5 py-0.5 text-[10px] leading-none">⬆ บนเด็ค</button>
                     </div>
-                  )}
+                  <div className="mt-1"><PlaceButtons label="วางฟรี:" onPlace={to => doAction(s => sandboxPlace(s, menuTarget.side, "dropZone", i, to))} /></div>
+                  </>)}
                 </div>
               );
             })}

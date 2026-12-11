@@ -2,7 +2,7 @@ import { useState, useRef, useLayoutEffect, useEffect } from "react";
 import { FlaskConical, Plus, Save, Trash2, Download, Upload, Edit3, Copy, Zap, Search, Layers, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, GripVertical } from "lucide-react";
 import { ScreenShell, EmptyState } from "@/components/ui";
 import type { Card, Flag, CardType, AutoTrigger, AutoEffectType, AutoEffect, AutoSkill } from "@/types";
-import { TRIGGER_LABELS, EFFECT_LABELS, DROP_FILTERS, callCostLabel, transformCostLabel, deckBuddies, isMonsterImpact } from "@/types";
+import { TRIGGER_LABELS, EFFECT_LABELS, DROP_FILTERS, callCostLabel, transformCostLabel, deckBuddies, isMonsterImpact, cardWorldIds, worldCountLabel } from "@/types";
 import type { CardFilter } from "@/types";
 import { getCards, saveCards, getFlags, saveFlags, getDecks, saveDecks, uid, downloadJSON, parseImport, applyImport, exportCards } from "@/storage";
 import type { ParsedImport } from "@/storage";
@@ -244,7 +244,7 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
   const q = search.trim().toLowerCase();
   const filtered = cards.filter(c =>
     (filter === "all" || c.type === filter || (filter === "Impact" && isMonsterImpact(c))) &&
-    (worldFilter === "all" || c.flagId === worldFilter) &&
+    (worldFilter === "all" || cardWorldIds(c).includes(worldFilter)) &&
     (!q || c.name.toLowerCase().includes(q) || (c.attribute ?? "").toLowerCase().includes(q))
   );
   // จัดลำดับการ์ดเอง: ย้ายการ์ด fromId ไปแทนที่ตำแหน่งของ toId (ลำดับใน cards = ลำดับที่แสดง และถูกบันทึกไว้)
@@ -373,10 +373,35 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
                 </div>
                 <div>
                   <label className="text-sm text-slate-400">สังกัด Flag</label>
-                  <select value={editing.flagId} onChange={e => setEditing({ ...editing, flagId: e.target.value })} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mt-1 focus:border-cyan-500 outline-none">
+                  <select value={editing.flagId} onChange={e => { const fid = e.target.value; const ex = (editing.extraFlagIds ?? []).filter(x => x !== fid); setEditing({ ...editing, flagId: fid, extraFlagIds: ex.length > 0 ? ex : undefined }); }} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 mt-1 focus:border-cyan-500 outline-none">
                     <option value="">ไม่ระบุ</option>
                     {flags.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
                   </select>
+                  {flags.filter(f => f.id !== editing.flagId).length > 0 && (
+                    <div className="mt-2">
+                      <div className="text-xs text-slate-400 mb-1">
+                        World เพิ่มเติม (ทำเป็น Dual World / Triple World ฯลฯ)
+                        {cardWorldIds(editing).length > 1 && <span className="ml-2 chip !text-amber-300">{worldCountLabel(cardWorldIds(editing).length)}</span>}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {flags.filter(f => f.id !== editing.flagId).map(f => {
+                          const on = (editing.extraFlagIds ?? []).includes(f.id);
+                          return (
+                            <button key={f.id} type="button"
+                              onClick={() => {
+                                const cur = editing.extraFlagIds ?? [];
+                                const next = on ? cur.filter(x => x !== f.id) : [...cur, f.id];
+                                setEditing({ ...editing, extraFlagIds: next.length > 0 ? next : undefined });
+                              }}
+                              className={`px-2.5 py-1 rounded-full text-xs border transition ${on ? "text-white" : "text-slate-300 border-slate-600 hover:border-slate-400"}`}
+                              style={on ? { background: `${f.color || "#22d3ee"}55`, borderColor: f.color || "#22d3ee" } : undefined}>
+                              {on ? "✔ " : "+ "}{f.name}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="text-sm text-slate-400">ค่าจ่าย (Call Cost)</label>

@@ -1,5 +1,5 @@
 import type { Card, Flag, Deck, RuleSet, CustomKeyword } from "./types";
-import { DEFAULT_RULES, deckBuddies } from "./types";
+import { DEFAULT_RULES, deckBuddies, cardWorldIds } from "./types";
 
 import { kv, kvLimitBytes, kvMode, kvUsedBytes } from "@/kv";
 // ให้ระบบคลาวด์รู้ว่ามีการบันทึกข้อมูลในเครื่อง (ซิงก์เบื้องหลัง)
@@ -36,6 +36,22 @@ function save<T>(key: string, data: T[]): boolean {
 
 export function getFlags(): Flag[] {
   return load<Flag>(KEYS.flags);
+}
+
+// Flag ของฝั่งตรงข้ามที่ได้รับระหว่างเล่นออนไลน์ (ใช้แสดงชื่อ/สี World บนการ์ดของเขา)
+export const remoteFlags: { [id: string]: Flag } = {};
+// หา Flag จาก id: ในเครื่องก่อน ไม่มีค่อยดูของเพื่อน — แคชตามข้อความที่เก็บไว้ เพราะ CardView เรียกบ่อยมาก
+let _flagCacheRaw: string | null = null;
+let _flagCache: Map<string, Flag> = new Map();
+export function lookupFlag(id: string): Flag | undefined {
+  try {
+    const raw = kv.getItem(KEYS.flags);
+    if (raw !== _flagCacheRaw) {
+      _flagCacheRaw = raw;
+      _flagCache = new Map((raw ? (JSON.parse(raw) as Flag[]) : []).map(f => [f.id, f]));
+    }
+  } catch { /* ignore */ }
+  return _flagCache.get(id) ?? remoteFlags[id];
 }
 
 export function saveFlags(flags: Flag[]): boolean {
@@ -125,13 +141,13 @@ export function exportAll(): string {
 
 // ส่งออกเฉพาะส่วน (ใส่ของที่เกี่ยวข้องมาด้วย เพื่อนำเข้าที่เครื่องอื่นแล้วไม่ขาด)
 export function exportCards(cards: Card[]): string {
-  const flagIds = new Set(cards.map(c => c.flagId));
+  const flagIds = new Set(cards.flatMap(c => cardWorldIds(c)));
   return JSON.stringify({ flags: getFlags().filter(f => flagIds.has(f.id)), cards }, null, 2);
 }
 export function exportDecks(decks: Deck[]): string {
   const cardIds = new Set(decks.flatMap(d => [...d.cardIds, ...deckBuddies(d)]));
   const cards = getCards().filter(c => cardIds.has(c.id));
-  const flagIds = new Set([...decks.map(d => d.flagId), ...cards.map(c => c.flagId)]);
+  const flagIds = new Set([...decks.map(d => d.flagId), ...cards.flatMap(c => cardWorldIds(c))]);
   return JSON.stringify({ flags: getFlags().filter(f => flagIds.has(f.id)), cards, decks }, null, 2);
 }
 export function exportFlags(flags: Flag[]): string {
@@ -190,7 +206,7 @@ export function applyImport(p: ParsedImport, sel?: ImportSelection): ImportResul
     decks.forEach(d => { d.cardIds.forEach(id => cardIds.add(id)); deckBuddies(d).forEach(b => cardIds.add(b)); });
     cards = cards.filter(c => cardIds.has(c.id));
     const flagIds = new Set(sel.flags ?? []);
-    [...cards.map(c => c.flagId), ...decks.map(d => d.flagId)].forEach(id => id && flagIds.add(id));
+    [...cards.flatMap(c => cardWorldIds(c)), ...decks.map(d => d.flagId)].forEach(id => id && flagIds.add(id));
     flags = flags.filter(f => flagIds.has(f.id));
     kws = null;
   }

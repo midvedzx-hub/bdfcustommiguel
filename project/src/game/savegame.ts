@@ -42,7 +42,10 @@ export function buildSave(args: {
   const cards: Record<string, Card> = {};
   collectStateCardIds(args.state).forEach(id => { const c = getCard(id); if (c) cards[id] = { ...c, image: "" }; });
   const flags: Record<string, Flag> = {};
-  [args.state.host.flagId, args.state.guest.flagId].forEach(id => { const f = args.flagOf(id); if (f) flags[id] = { ...f, image: "" }; });
+  // Flag ของผู้เล่นทั้งสองฝั่ง + World เพิ่มเติมของการ์ด Dual World ที่ปรากฏในเกม
+  const flagIds = new Set<string>([args.state.host.flagId, args.state.guest.flagId]);
+  Object.values(cards).forEach(c => (c.extraFlagIds ?? []).forEach(id => flagIds.add(id)));
+  flagIds.forEach(id => { const f = args.flagOf(id); if (f) flags[id] = { ...f, image: "" }; });
   const state = { ...args.state, fx: [] }; // อนิเมชันเก่าไม่ต้องเล่นซ้ำ
   return { v: 1, savedAt: Date.now(), mode: args.mode, role: args.role, roomId: args.roomId, hostDeck: args.hostDeck, guestDeckId: args.guestDeckId, rules: args.rules, state, cards, flags };
 }
