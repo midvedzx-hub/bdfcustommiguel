@@ -19,6 +19,7 @@ import { keywordValue,
   maskForSpectator, collectPublicCardIds, handBuffOf, type SandboxPlaceTo,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
+  itemsOf, isItemUid, itemSlotLimit,
 } from "@/game/engine";
 import { getFlags, getCards, getDecks, remoteFlags } from "@/storage";
 import { FlagInfoDialog } from "@/components/FlagInfo";
@@ -250,7 +251,7 @@ const LIFE_TRACK = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50];
 /* ------------------------------------------------------------------ */
 function botAttack(s: GameState): GameState | null {
   const me = s.guest;
-  const candidates = [...me.monsters, ...(me.item ? [me.item] : [])].filter(m => m.state === "stand");
+  const candidates = [...me.monsters, ...itemsOf(me)].filter(m => m.state === "stand");
   for (const m of candidates) {
     const targets = legalTargets(s, "guest", m.uid);
     if (targets.length === 0) continue;
@@ -290,7 +291,7 @@ export function botStep(s: GameState): GameState {
     if (s.pendingSoul.side === "host") return s;
     // บอทเลือกถอด Soul จากการ์ดที่มี Soul มากที่สุด
     const ps = s.pendingSoul;
-    const pool = [...s.guest.monsters, ...(s.guest.item ? [s.guest.item] : [])].filter(m => ps.candidates.includes(m.uid));
+    const pool = [...s.guest.monsters, ...itemsOf(s.guest)].filter(m => ps.candidates.includes(m.uid));
     const best = ps.mode === "add" ? pool[0] : pool.sort((a, b) => b.soul.length - a.soul.length)[0];
     return resolveSoulChoice(s, "guest", best ? best.uid : null).state;
   }
@@ -360,7 +361,7 @@ export function botStep(s: GameState): GameState {
         if (card.type === "Monster" && !isMonsterImpact(card) && free.length > 0) {
           const r = callMonster(state, "guest", i, free[0]);
           if (r.ok) state = r.state;
-        } else if (card.type === "Item" && !state.guest.item && !counterOnly) {
+        } else if (card.type === "Item" && itemsOf(state.guest).length < itemSlotLimit(state, "guest") && !counterOnly) {
           const r = equipItem(state, "guest", i);
           if (r.ok) state = r.state;
         } else if (card.type === "Spell" && hasSetKeyword(card)) {
@@ -890,7 +891,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   useEffect(() => {
     if (atkSels.length === 0) return;
     const ok = atkSels.filter(u => {
-      const fc = me.monsters.find(m => m.uid === u) ?? (me.item?.uid === u ? me.item : null);
+      const fc = me.monsters.find(m => m.uid === u) ?? itemsOf(me).find(i => i.uid === u) ?? null;
       return fc && fc.state === "stand";
     });
     if (ok.length !== atkSels.length) setAtkSels(ok);
@@ -1476,51 +1477,58 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               <div className="absolute bottom-0 inset-x-0 bg-slate-950/85 text-center font-display font-semibold truncate px-1" style={{ color, fontSize: "calc(var(--mh) * 0.035)" }}>{flag?.name ?? "Flag"}</div>
               <div className="absolute top-0 left-0 bg-rose-600 text-white font-display font-bold px-1 rounded-br flex items-center gap-0.5" style={{ fontSize: "calc(var(--mh) * 0.045)" }}><Heart size={10} fill="currentColor" /><span key={p.life} className="num-pop">{p.life}</span></div>
             </div>
-            {/* Item */}
+            {/* Item — ใส่ได้หลายใบจากความสามารถ: มากกว่า 1 ใบจะแบ่งช่องเป็นตาราง (ใบหลัก = ใบแรก) */}
             <div
               data-fx={`item:${side}`}
-              className={`relative flex items-center justify-center ${isMine && p.item && atkSels.includes(p.item.uid) ? "glow-sel" : ""}`}
-              style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: "2px dashed #64748b", borderRadius: 8 }}
-              onClick={() => {
-                if (!p.item) return;
-                const itemCard = cardOfFc(p.item);
-                if (inspectMode && itemCard) return openInspect(itemCard, p.flagId, p.item);
-                if (!isMine && atkSels.length > 0) return;
-                if (isMine && canAtk(p.item, true)) {
-                  if (linkMode) return setAtkSels(atkSels.includes(p.item.uid) ? atkSels.filter(u => u !== p.item!.uid) : [...atkSels, p.item.uid]);
-                  return setAtkSels(atkSels.length === 1 && atkSels[0] === p.item.uid ? [] : [p.item.uid]);
-                }
-                if (sandbox) return setMenuTarget({ kind: "field", side, uid: p.item.uid });
-                if (itemCard) openInspect(itemCard, p.flagId, p.item, whyBlocked() ?? (p.item.state === "rest" ? `${itemCard.name} อยู่ในสถานะ Rest จะ Stand ตอนต้นเทิร์นของเจ้าของ` : game.phase !== attackPhaseName ? "ไอเทมโจมตีได้ใน Attack Phase" : undefined));
-              }}
+              className={`relative flex flex-wrap items-center justify-center content-center ${isMine && itemsOf(p).some(it => atkSels.includes(it.uid)) ? "glow-sel" : ""}`}
+              style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: "2px dashed #64748b", borderRadius: 8, overflow: itemsOf(p).length > 4 ? "auto" : "visible", gap: itemsOf(p).length > 1 ? 2 : 0 }}
             >
-              {p.item && cardOfFc(p.item) ? (
-                <div key={p.item.uid} className="anim-call relative" style={{ visibility: hidden.includes(p.item.uid) ? "hidden" : "visible" }}>
-                {p.item.soul.length > 0 && (
-                  <button
-                    className="absolute -bottom-1 -left-1 z-20 bg-violet-700 hover:bg-violet-600 border border-violet-200 text-white font-bold rounded-full px-1.5 shadow-lg"
-                    style={{ fontSize: "10px" }}
-                    title="ดูการ์ดใน Soul"
-                    onClick={e => { e.stopPropagation(); openSoulView(cardOfFc(p.item!)?.name ?? "ไอเทม", p.item!.soul, p.flagId); }}
-                  >◆ {p.item.soul.length}</button>
-                )}
-                <div className="transition-transform duration-500 relative" style={{ transform: p.item.state === "rest" ? "rotate(90deg)" : "none" }} onMouseEnter={() => setHovered({ card: cardOfFc(p.item!)!, flagId: p.flagId, stats: statsOf(p.item!), soul: p.item!.soul.length })}>
-                  <SoulStack n={p.item.soul.length} />
-                  <CardView card={cardOfFc(p.item)!} flag={flag} width="calc(var(--mh) * 0.22)" hideText stats={statsOf(p.item)} soul={p.item.soul.length} onStatHover={(stat, ev) => setStatTip(stat && ev ? { uid: p.item!.uid, stat, x: ev.clientX, y: ev.clientY } : null)}
-                    onInspect={() => openInspect(cardOfFc(p.item!)!, p.flagId, p.item)}
-                    draggable={isMine && canAtk(p.item, true)}
-                    onDragStart={() => { dragRef.current = { kind: "unit", uid: p.item!.uid }; if (!atkSels.includes(p.item!.uid)) setAtkSels([p.item!.uid]); }}
-                    onDragEnd={() => { dragRef.current = null; }}>
-                    {sandbox && p.item && (
-                      <button type="button" title="เมนู Sandbox — ใช้ได้ทุกเฟส"
-                        onClick={e => { e.stopPropagation(); setMenuTarget({ kind: "field", side, uid: p.item!.uid }); }}
-                        onMouseDown={e => e.stopPropagation()}
-                        className="absolute bottom-[0.3em] right-[0.3em] z-30 pointer-events-auto bg-slate-900/90 hover:bg-cyan-700 border border-cyan-400 text-cyan-200 rounded-full leading-none flex items-center justify-center" style={{ width: "1.6em", height: "1.6em", fontSize: "0.9em" }}>⚙</button>
+              {itemsOf(p).length > 1 && (
+                <span className="absolute -top-2 -right-1 z-30 bg-cyan-700 border border-cyan-200 text-white font-bold rounded-full px-1.5 pointer-events-none" style={{ fontSize: "10px" }} title="จำนวนไอเทมที่ติดตั้งอยู่">ไอเทม ×{itemsOf(p).length}</span>
+              )}
+              {itemsOf(p).length === 0 && <span className="font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)" }}>ไอเทม</span>}
+              {itemsOf(p).map(it => {
+                const itemCard = cardOfFc(it);
+                if (!itemCard) return null;
+                const itemW = itemsOf(p).length > 1 ? "calc(var(--mh) * 0.105)" : "calc(var(--mh) * 0.22)";
+                return (
+                  <div key={it.uid} className="anim-call relative" style={{ visibility: hidden.includes(it.uid) ? "hidden" : "visible", cursor: "pointer" }}
+                    onClick={() => {
+                      if (inspectMode) return openInspect(itemCard, p.flagId, it);
+                      if (!isMine && atkSels.length > 0) return;
+                      if (isMine && canAtk(it, true)) {
+                        if (linkMode) return setAtkSels(atkSels.includes(it.uid) ? atkSels.filter(u => u !== it.uid) : [...atkSels, it.uid]);
+                        return setAtkSels(atkSels.length === 1 && atkSels[0] === it.uid ? [] : [it.uid]);
+                      }
+                      if (sandbox) return setMenuTarget({ kind: "field", side, uid: it.uid });
+                      openInspect(itemCard, p.flagId, it, whyBlocked() ?? (it.state === "rest" ? `${itemCard.name} อยู่ในสถานะ Rest จะ Stand ตอนต้นเทิร์นของเจ้าของ` : game.phase !== attackPhaseName ? "ไอเทมโจมตีได้ใน Attack Phase" : undefined));
+                    }}>
+                    {it.soul.length > 0 && (
+                      <button
+                        className="absolute -bottom-1 -left-1 z-20 bg-violet-700 hover:bg-violet-600 border border-violet-200 text-white font-bold rounded-full px-1.5 shadow-lg"
+                        style={{ fontSize: "10px" }}
+                        title="ดูการ์ดใน Soul"
+                        onClick={e => { e.stopPropagation(); openSoulView(itemCard.name ?? "ไอเทม", it.soul, p.flagId); }}
+                      >◆ {it.soul.length}</button>
                     )}
-                  </CardView>
-                </div>
-                </div>
-              ) : <span className="font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)" }}>ไอเทม</span>}
+                    <div className="transition-transform duration-500 relative" style={{ transform: it.state === "rest" ? "rotate(90deg)" : "none" }} onMouseEnter={() => setHovered({ card: itemCard, flagId: p.flagId, stats: statsOf(it), soul: it.soul.length })}>
+                      <SoulStack n={it.soul.length} />
+                      <CardView card={itemCard} flag={flag} width={itemW} hideText stats={statsOf(it)} soul={it.soul.length} onStatHover={(stat, ev) => setStatTip(stat && ev ? { uid: it.uid, stat, x: ev.clientX, y: ev.clientY } : null)}
+                        onInspect={() => openInspect(itemCard, p.flagId, it)}
+                        draggable={isMine && canAtk(it, true)}
+                        onDragStart={() => { dragRef.current = { kind: "unit", uid: it.uid }; if (!atkSels.includes(it.uid)) setAtkSels([it.uid]); }}
+                        onDragEnd={() => { dragRef.current = null; }}>
+                        {sandbox && (
+                          <button type="button" title="เมนู Sandbox — ใช้ได้ทุกเฟส"
+                            onClick={e => { e.stopPropagation(); setMenuTarget({ kind: "field", side, uid: it.uid }); }}
+                            onMouseDown={e => e.stopPropagation()}
+                            className="absolute bottom-[0.3em] right-[0.3em] z-30 pointer-events-auto bg-slate-900/90 hover:bg-cyan-700 border border-cyan-400 text-cyan-200 rounded-full leading-none flex items-center justify-center" style={{ width: "1.6em", height: "1.6em", fontSize: "0.9em" }}>⚙</button>
+                        )}
+                      </CardView>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
             {/* Buddy */}
             <div className="flex items-center justify-center" style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: "2px dashed #f59e0b88", borderRadius: 8 }}>
@@ -1651,7 +1659,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
   function renderHandBar() {
     if (handSel === null) return null;
-    const p_isItem = (u: string) => me.item?.uid === u;
+    const p_isItem = (u: string) => isItemUid(me, u);
     const card = cardOf(me.hand[handSel] ?? "");
     if (!card) return null;
     const counterNow = freeOpts.some(o => o.zone === "hand" && o.index === handSel);
@@ -1774,7 +1782,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     else if (game.phase === "attack") hint = moveSel ? "เลือก \"ช่องว่าง\" ที่จะ Move ไป" : atkSels.length > 0 ? `เลือกเป้าหมาย (${atkSels.length > 1 ? `Link Attack ${atkSels.length} ตัว — ` : ""}ช่องศัตรูที่เรืองแสงแดง หรือ Life/Flag) หรือลากผู้โจมตีไปวางบนเป้า` : game.attacksThisTurn === 0 && movableMonsters(game, mySide).length > 0 ? "Attack: มีมอนสเตอร์ [Move] — คลิกเพื่อ Move ไปช่องว่างก่อนโจมตีได้ หรือคลิกมอนสเตอร์ที่ Stand เพื่อโจมตี" : "Attack: คลิกมอนสเตอร์ที่ Stand เพื่อเลือกผู้โจมตี (เปิด Link Attack เพื่อเลือกหลายตัว)";
     else if (game.phase === "final") hint = me.impactCalledTurn === game.turn ? "Final (ช่วงสุดท้าย): Impact Call ไปแล้ว 1 ใบ — มอนสเตอร์ไม้ตายที่ Stand โจมตีได้ แล้วกดจบเทิร์น" : "Final (ช่วงสุดท้าย): ใช้ไม้ตาย (Impact) หรือ Impact Call มอนสเตอร์ไม้ตายได้เทิร์นละ 1 ใบ แล้วกดจบเทิร์น";
 
-    const standCount = [...me.monsters, ...(me.item ? [me.item] : [])].filter(m => canAtk(m, m === me.item) || (m.state === "stand" && game.phase !== "final")).length;
+    const standCount = [...me.monsters, ...itemsOf(me)].filter(m => canAtk(m, isItemUid(me, m.uid)) || (m.state === "stand" && game.phase !== "final")).length;
     const b = "px-3 py-1.5 rounded-lg text-sm font-bold";
     return (
       <div className="rounded-xl bg-slate-900/80 border border-slate-800 px-3 py-2 flex flex-wrap items-center justify-center gap-2" style={{ width: "min(100%, max(var(--mw), 760px))" }}>
@@ -1999,8 +2007,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     return (
       <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
         <div className="bg-slate-900 text-slate-100 border-2 border-emerald-400 rounded-2xl p-5 max-w-3xl w-full max-h-[94vh] overflow-y-auto">
-          <h3 className="font-display text-xl font-bold text-emerald-300 mb-1">คอลมอนสเตอร์{cond}จาก{pz.zones.map(zname).join("หรือ")}{src ? ` — ${src.name}` : ""}</h3>
-          <p className="text-sm text-slate-300 mb-3">เลือกการ์ด แล้วเลือกช่องที่จะลง (คอลได้อีกสูงสุด {pz.n} ตัว · {pz.pay ? "จ่าย Call Cost" : "ไม่ต้องจ่าย Call Cost"}){pz.zones.includes("deck") && pz.shuffle ? " · สับเด็คหลังค้นจากเด็ค" : ""}</p>
+          <h3 className="font-display text-xl font-bold text-emerald-300 mb-1">{pz.kind === "Item" ? "ติดตั้งไอเทมเพิ่ม" : "คอลมอนสเตอร์"}{cond}จาก{pz.zones.map(zname).join("หรือ")}{src ? ` — ${src.name}` : ""}</h3>
+          <p className="text-sm text-slate-300 mb-3">{pz.kind === "Item" ? `เลือกไอเทม แล้วกดติดตั้ง (ไม่ทับไอเทมเดิม · ติดตั้งได้อีกสูงสุด ${pz.n} ใบ · ` : `เลือกการ์ด แล้วเลือกช่องที่จะลง (คอลได้อีกสูงสุด ${pz.n} ตัว · `}{pz.pay ? "จ่าย Call Cost" : "ไม่ต้องจ่าย Call Cost"}){pz.zones.includes("deck") && pz.shuffle ? " · สับเด็คหลังค้นจากเด็ค" : ""}</p>
           <div className="flex flex-wrap gap-3 justify-center mb-4">
             {opts.map(o => {
               const c = cardOf(o.cardId);
@@ -2017,7 +2025,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           <div className="flex flex-wrap gap-2 mb-2">
             {selOpt
               ? selOpt.positions.map(pos => (
-                  <button key={pos} onClick={() => act("คอลไม่ได้", st => resolveZoneCall(st, mySide, { from: selOpt.from, cardId: selOpt.cardId, position: pos }))} className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold">Call ช่อง{POSITION_NAMES[pos]}</button>
+                  <button key={pos} onClick={() => act(pz.kind === "Item" ? "ติดตั้งไม่ได้" : "คอลไม่ได้", st => resolveZoneCall(st, mySide, { from: selOpt.from, cardId: selOpt.cardId, position: pos }))} className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold">{pz.kind === "Item" ? "ติดตั้งไอเทมใบนี้" : `Call ช่อง${POSITION_NAMES[pos]}`}</button>
                 ))
               : <div className="flex-1 text-center text-sm text-slate-400 py-2.5">เลือกการ์ดด้านบนก่อน</div>}
           </div>
@@ -2121,7 +2129,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     let cardsRow: React.ReactNode = null;
     if (b) {
       const atkP = game[b.attackerSide];
-      const parts = b.linkUids.map(u => atkP.monsters.find(m => m.uid === u) ?? (atkP.item?.uid === u ? atkP.item : null)).filter(Boolean);
+      const parts = b.linkUids.map(u => atkP.monsters.find(m => m.uid === u) ?? itemsOf(atkP).find(i => i.uid === u) ?? null).filter(Boolean);
       const tgtText = b.target.kind === "fighter" ? "คุณ (ผู้เล่น)" : `มอนสเตอร์ช่อง${POSITION_NAMES[b.target.position]}ของคุณ`;
       const total = parts.reduce((a2, fc) => { const st = statsOf(fc!); return { p: a2.p + st.power, c: a2.c + st.critical }; }, { p: 0, c: 0 });
       header = <>ศัตรูโจมตี!{parts.length > 1 ? " (Link Attack)" : ""}</>;
@@ -2256,7 +2264,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const ps = mySoulPick;
     if (!ps || game.winner) return null;
     const src = cardOf(ps.cardId);
-    const cands = [...me.monsters, ...(me.item ? [me.item] : [])].filter(m => ps.candidates.includes(m.uid));
+    const cands = [...me.monsters, ...itemsOf(me)].filter(m => ps.candidates.includes(m.uid));
     const adding = ps.mode === "add";
     const selfMode = ps.mode === "self"; // เลือกการ์ดที่จะรับ "การ์ดใบนี้" เข้า Soul
     const fromTxt = ps.src === "deck" ? "บนกองเด็ค" : ps.src === "hand" ? "มือ" : ps.src === "handDrop" ? "มือหรือสุสาน" : "สุสาน";
@@ -2384,7 +2392,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const liveFc = (uid: string): FieldCard | null => {
     for (const sd of ["host", "guest"] as const) {
       const pl = game[sd];
-      const f = [...pl.monsters, ...(pl.item ? [pl.item] : [])].find(x => x.uid === uid);
+      const f = [...pl.monsters, ...itemsOf(pl)].find(x => x.uid === uid);
       if (f) return f;
     }
     return null;
@@ -2630,10 +2638,10 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const sb = "p-1.5 bg-slate-800 hover:bg-slate-700 rounded text-xs flex items-center gap-1";
 
     if (menuTarget.kind === "field") {
-      const fc = p.monsters.find(m => m.uid === menuTarget.uid) ?? (p.item?.uid === menuTarget.uid ? p.item : null);
+      const fc = p.monsters.find(m => m.uid === menuTarget.uid) ?? itemsOf(p).find(i => i.uid === menuTarget.uid) ?? null;
       const card = fc ? cardOf(fc.cardId) : null;
       if (!fc || !card) return null;
-      const isItem = p.item?.uid === fc.uid;
+      const isItem = isItemUid(p, fc.uid);
       const side = menuTarget.side;
       const st = statsOf(fc);
       const adj = (stat: "power" | "defense" | "critical", d: number) => doAction(s => sandboxAdjustStat(s, side, fc.uid, stat, d));
@@ -2694,7 +2702,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       if (!id || !card) return null;
       const hosts = [
         ...p.monsters.map(m => ({ uid: m.uid, cardId: m.cardId })),
-        ...(p.item ? [{ uid: p.item.uid, cardId: p.item.cardId }] : []),
+        ...itemsOf(p).map(it => ({ uid: it.uid, cardId: it.cardId })),
       ];
       const go = (to: "hand" | "dropZone" | "gauge" | "deck" | "deckBottom") => { doAction(s => sandboxMoveSet(s, side, idx, to)); setMenuTarget(null); };
       return (
@@ -2728,7 +2736,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
     if (menuTarget.kind === "soul") {
       const setIdx = setIdxOfUid(menuTarget.uid);
-      const fc = setIdx >= 0 ? null : (p.monsters.find(m => m.uid === menuTarget.uid) ?? (p.item?.uid === menuTarget.uid ? p.item : null));
+      const fc = setIdx >= 0 ? null : (p.monsters.find(m => m.uid === menuTarget.uid) ?? itemsOf(p).find(i => i.uid === menuTarget.uid) ?? null);
       const card = setIdx >= 0 ? (p.setZone[setIdx] ? cardOf(p.setZone[setIdx]) : null) : fc ? cardOf(fc.cardId) : null;
       if ((!fc && setIdx < 0) || !card) return null;
       const soulList = setIdx >= 0 ? setSoulOf(p, setIdx) : fc!.soul;
@@ -2815,7 +2823,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         doAction(fn);
         if (mt.mode === "top") setMenuTarget({ ...mt, n: Math.max(0, mt.n - 1) });
       };
-      const targets = [...p.monsters.map(m => ({ uid: m.uid, name: cardOf(m.cardId)?.name ?? "?" })), ...(p.item ? [{ uid: p.item.uid, name: `${cardOf(p.item.cardId)?.name ?? "ไอเทม"} (ไอเทม)` }] : []), ...p.setZone.map((id, i) => ({ uid: `set:${i}`, name: `${cardOf(id)?.name ?? "การ์ด Set"} (Set ${i + 1})` }))];
+      const targets = [...p.monsters.map(m => ({ uid: m.uid, name: cardOf(m.cardId)?.name ?? "?" })), ...itemsOf(p).map(it => ({ uid: it.uid, name: `${cardOf(it.cardId)?.name ?? "ไอเทม"} (ไอเทม)` })), ...p.setZone.map((id, i) => ({ uid: `set:${i}`, name: `${cardOf(id)?.name ?? "การ์ด Set"} (Set ${i + 1})` }))];
       const soulUid = mt.soulUid && targets.some(t => t.uid === mt.soulUid) ? mt.soulUid : targets[0]?.uid;
       const act = "px-1.5 py-0.5 bg-slate-800 hover:bg-slate-600 rounded text-[10px]";
       return (

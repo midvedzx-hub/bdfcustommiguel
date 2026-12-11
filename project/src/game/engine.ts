@@ -79,7 +79,23 @@ function fx(g: GameState, e: FxInput) {
   g.fxSeq = id;
   g.fx = [...(g.fx ?? []), { ...e, id } as FxEvent].slice(-30);
 }
-const posOf = (g: GameState, side: Side, fc: FieldCard) => (g[side].item?.uid === fc.uid ? -1 : fc.position);
+// ไอเทมของผู้เล่น: ช่องไอเทมหลัก (item) + ไอเทมเพิ่มเติมที่ได้จากความสามารถ (extraItems) — ถ้า item ว่างก็ไม่มี extraItems (ตัวแรกจะเลื่อนขึ้นมาเป็นช่องหลักเอง)
+export const itemsOf = (p: PlayerState): FieldCard[] => [...(p.item ? [p.item] : []), ...(p.extraItems ?? [])];
+export const isItemUid = (p: PlayerState, uid: string): boolean => itemsOf(p).some(i => i.uid === uid);
+// เอาไอเทมใบนั้นออกจากสนาม (ไม่ยุ่งกับ Soul/สุสาน — ผู้เรียกจัดการเอง) คืนค่าไอเทมที่เอาออก
+function detachItem(p: PlayerState, uid: string): FieldCard | null {
+  let out: FieldCard | null = null;
+  if (p.item?.uid === uid) { out = p.item; p.item = null; }
+  else if (p.extraItems) {
+    const i = p.extraItems.findIndex(x => x.uid === uid);
+    if (i >= 0) out = p.extraItems.splice(i, 1)[0];
+  }
+  // ช่องหลักว่าง: ไอเทมเพิ่มเติมตัวแรกเลื่อนขึ้นมาแทน
+  if (!p.item && p.extraItems && p.extraItems.length > 0) p.item = p.extraItems.shift()!;
+  if (p.extraItems && p.extraItems.length === 0) p.extraItems = undefined;
+  return out;
+}
+const posOf = (g: GameState, side: Side, fc: FieldCard) => (isItemUid(g[side], fc.uid) ? -1 : fc.position);
 
 function log(g: GameState, msg: string) {
   g.log = [...g.log, msg].slice(-80);
@@ -88,7 +104,7 @@ function log(g: GameState, msg: string) {
 // การ์ดบนสนามที่ทำให้ฝั่งนี้ "ไม่แพ้ด้วยอะไรทั้งสิ้น" (ความสามารถ cannotLose — ถ้าถูก Nullify จะไม่มีผล) คืนชื่อการ์ดใบแรกที่เจอ
 function loseProofBy(g: GameState, side: Side): string | null {
   const p = g[side];
-  for (const fc of [...p.monsters, ...(p.item ? [p.item] : [])]) {
+  for (const fc of [...p.monsters, ...itemsOf(p)]) {
     const c = cardOfFc(fc);
     if (c && hasKeywordActive(fc, c, "cannotLose")) return c.name;
   }
@@ -307,7 +323,7 @@ function newFieldCard(cardId: string, position: number): FieldCard {
 }
 
 function findFc(p: PlayerState, fcUid: string): FieldCard | null {
-  return p.monsters.find(m => m.uid === fcUid) ?? (p.item?.uid === fcUid ? p.item : null);
+  return p.monsters.find(m => m.uid === fcUid) ?? itemsOf(p).find(i => i.uid === fcUid) ?? null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -612,17 +628,19 @@ function runSkills(
         cands.forEach(m => mDestroyMonster(g, opp, m.uid));
         continue;
       }
-      if (eff.type === "callFromZone") {
-        const zones = eff.callZones && eff.callZones.length ? eff.callZones : (["drop", "deck"] as CallZone[]);
-        const probe = { side, cardId: card.id, n: Math.max(1, n), zones, condMatch: eff.condMatch, condText: eff.condText, pay: !!eff.payCallCost, shuffle: !!eff.shuffleAfter, usedDeck: false, cont: null };
+      if (eff.type === "callFromZone" || eff.type === "equipItemFromZone") {
+        const kind: "Monster" | "Item" = eff.type === "equipItemFromZone" ? "Item" : "Monster";
+        const noun = kind === "Item" ? "ไอเทม" : "มอนสเตอร์";
+        const zones = eff.callZones && eff.callZones.length ? eff.callZones : (kind === "Item" ? (["hand", "drop", "deck"] as CallZone[]) : (["drop", "deck"] as CallZone[]));
+        const probe = { side, cardId: card.id, kind, n: Math.max(1, n), zones, condMatch: eff.condMatch, condText: eff.condText, pay: !!eff.payCallCost, shuffle: !!eff.shuffleAfter, usedDeck: false, cont: null };
         if (zoneCallOptions(g, probe).length === 0) {
-          log(g, `${card.name}: ไม่มีมอนสเตอร์ที่ตรงเงื่อนไขในสุสาน/เด็คให้คอล (หรือช่อง/Size ไม่พอ)`);
+          log(g, `${card.name}: ${kind === "Item" ? "ไม่มีไอเทมที่ตรงเงื่อนไขในโซนที่ระบุให้ติดตั้ง (หรือจ่ายค่าใช้จ่ายไม่ไหว / ไม่มีการ์ดเงื่อนไขบนสนาม)" : "ไม่มีมอนสเตอร์ที่ตรงเงื่อนไขในสุสาน/เด็คให้คอล (หรือช่อง/Size ไม่พอ)"}`);
           if (eff.shuffleAfter && zones.includes("deck")) { shuffleInPlace(g[side].deck); }
         } else {
           const restOfSkill = skill.effects.slice(ei + 1);
           const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
           g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
-          log(g, `${card.name}: ${nameOf(side)} เลือกมอนสเตอร์${eff.condText ? `ที่มี${eff.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${eff.condText}” ` : ""}จาก${zones.map(z => ZONE_CALL_NAME[z]).join("หรือ")} เพื่อคอลลงสนามได้สูงสุด ${Math.max(1, n)} ตัว`);
+          log(g, `${card.name}: ${nameOf(side)} เลือก${noun}${eff.condText ? `ที่มี${eff.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${eff.condText}” ` : ""}จาก${zones.map(z => ZONE_CALL_NAME[z]).join("หรือ")} เพื่อ${kind === "Item" ? "ติดตั้งเพิ่ม" : "คอลลงสนาม"}ได้สูงสุด ${Math.max(1, n)} ${kind === "Item" ? "ใบ" : "ตัว"}`);
           return;
         }
         continue;
@@ -663,8 +681,8 @@ function runSkills(
           const label = keys.map(k => `${k === "power" ? "Power" : k === "critical" ? "Critical" : "Defense"} ${ref[k]}`).join(" / ");
           const scopeAll = (eff.destroyScope ?? (eff.includeItem ? "all" : "monster")) === "all";
           const victims = g[opp].monsters.filter(weaker).map(m => m.uid);
-          const itemFc = g[opp].item;
-          const hitItem = scopeAll && !!itemFc && weaker(itemFc);
+          const hitItems = scopeAll ? itemsOf(g[opp]).filter(weaker) : [];
+          const hitItem = hitItems.length > 0;
           // การ์ด Set ไม่มีค่าสถานะในสนาม: เทียบกับค่าที่พิมพ์บนการ์ด (เวทมักเป็น 0)
           const weakerSet = (id: string) => {
             const c = getCard(id);
@@ -674,20 +692,20 @@ function runSkills(
             return eff.cmpMode === "any" ? tests.some(Boolean) : tests.every(Boolean);
           };
           const setIdx = scopeAll ? g[opp].setZone.map((id, i) => (weakerSet(id) ? i : -1)).filter(i => i >= 0) : [];
-          log(g, `${card.name}: ทำลาย${scopeAll ? "การ์ดทั้งหมด (มอนสเตอร์/ไอเทม/การ์ด Set)" : "มอนสเตอร์"}ของศัตรูที่ค่าน้อยกว่า ${label} (${victims.length + (hitItem ? 1 : 0) + setIdx.length} ใบ)`);
+          log(g, `${card.name}: ทำลาย${scopeAll ? "การ์ดทั้งหมด (มอนสเตอร์/ไอเทม/การ์ด Set)" : "มอนสเตอร์"}ของศัตรูที่ค่าน้อยกว่า ${label} (${victims.length + hitItems.length + setIdx.length} ใบ)`);
           let destroyed = 0; // นับเฉพาะใบที่ถูกทำลายได้จริง (ใบที่รอดจาก Soulguard / ไม่สามารถถูกทำลายฯ ไม่นับ)
           victims.forEach(u => { if (mDestroyMonster(g, opp, u)) destroyed++; });
           [...setIdx].sort((a, b) => b - a).forEach(i => { if (mDestroySet(g, opp, i)) destroyed++; }); // ทำลายจากท้ายไปหน้า index จะได้ไม่เลื่อน
-          if (hitItem && itemFc) {
+          hitItems.forEach(itemFc => {
             const ic = cardOfFc(itemFc);
             if (isIndestructible(itemFc, ic)) log(g, `${ic?.name ?? "ไอเทม"} ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้ — รอด!`);
             else {
               g[opp].dropZone.push(itemFc.cardId, ...itemFc.soul);
-              g[opp].item = null;
+              detachItem(g[opp], itemFc.uid);
               log(g, `${ic?.name ?? "ไอเทม"} ถูกทำลาย`);
               destroyed++;
             }
-          }
+          });
           const perKill = Math.max(0, Math.floor(eff.lifePerKill ?? 0));
           if (perKill > 0 && destroyed > 0 && !g.winner) {
             const dmg = perKill * destroyed;
@@ -886,7 +904,7 @@ function runSkills(
           let fc = ctx.fc;
           if (!fc) {
             // ใช้จากเวท/ไม่มีการ์ดเป้าหมาย: เลือกการ์ดของเราที่มี Soul มากที่สุด (ที่มีพอ)
-            const cands = [...g[side].monsters, ...(g[side].item ? [g[side].item] : [])]
+            const cands = [...g[side].monsters, ...itemsOf(g[side])]
               .filter(m => removableSoulCount(m) >= n)
               .sort((a, b) => removableSoulCount(b) - removableSoulCount(a));
             fc = cands[0];
@@ -975,7 +993,7 @@ function runSkills(
           // เลือกการ์ดบนสนามของเรา แล้วนำการ์ดจากสุสาน/บนกองเด็คเข้า Soul ของใบที่เลือก
           const srcKind: "drop" | "deck" | "hand" | "handDrop" = eff.soulSrc === "deck" ? "deck" : eff.soulSrc === "hand" ? "hand" : eff.soulSrc === "handDrop" ? "handDrop" : "drop";
           const cnt = Math.max(1, n);
-          const cands = [...g[side].monsters, ...(g[side].item ? [g[side].item] : [])];
+          const cands = [...g[side].monsters, ...itemsOf(g[side])];
           // เวท/Impact ที่กำลังใช้อยู่ถูกวางในสุสานแล้ว แต่ยังไม่ถือเป็นการ์ดในสุสานที่เลือกนำเข้า Soul ได้ (ตัดออก 1 ใบ)
           const dropForPick = [...g[side].dropZone];
           if (isCastLike(card) && !ctx.fc) { const k = dropForPick.lastIndexOf(card.id); if (k >= 0) dropForPick.splice(k, 1); }
@@ -996,7 +1014,7 @@ function runSkills(
           return;
         }
         case "chooseRemoveSoul": {
-          const cands = [...g[side].monsters, ...(g[side].item ? [g[side].item] : [])].filter(m => removableSoulCount(m) >= Math.max(1, n));
+          const cands = [...g[side].monsters, ...itemsOf(g[side])].filter(m => removableSoulCount(m) >= Math.max(1, n));
           if (cands.length === 0) { abort = true; log(g, `${card.name}: ไม่มีการ์ดที่มี Soul พอให้ถอด เอฟเฟกต์ที่เหลือไม่ทำงาน`); break; }
           const restOfSkill = skill.effects.slice(ei + 1);
           const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
@@ -1094,7 +1112,7 @@ function startTurn(g: GameState, skipDraw: boolean) {
     if (m.noStandNext) { m.noStandNext = false; log(g, `${cardOfFc(m)?.name ?? "มอนสเตอร์"} ถูกห้าม Stand — ไม่ Stand ในช่วง Stand นี้ (Rest ค้างไว้)`); return; }
     m.state = "stand";
   });
-  if (p.item) { p.item.state = "stand"; p.item.attacks = 0; }
+  itemsOf(p).forEach(it => { it.state = "stand"; it.attacks = 0; });
   g.attacksThisTurn = 0;
   g.battle = null;
   g.moveWindow = null;
@@ -1184,7 +1202,7 @@ type ZoneCallPending = NonNullable<GameState["pendingZoneCall"]>;
 const ZONE_CALL_NAME: Record<CallZone, string> = { drop: "สุสาน", deck: "เด็ค", hand: "มือ" };
 export type ZoneCallOption = { from: CallZone; cardId: string; count: number; positions: number[] };
 // ตัวเลือกที่คอลได้ตอนนี้: มอนสเตอร์ที่ตรงเงื่อนไข (คุณสมบัติ/ชื่อ; คั่นหลายค่าด้วย , = ตรงอย่างใดอย่างหนึ่ง) และมีช่อง/Size พอ (ถ้าต้องจ่าย Call Cost ก็ต้องจ่ายไหว)
-export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" | "zones" | "condMatch" | "condText" | "pay">): ZoneCallOption[] {
+export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" | "zones" | "condMatch" | "condText" | "pay" | "kind">): ZoneCallOption[] {
   const p = g[pz.side];
   const alts = splitAlts(pz.condText);
   const out: ZoneCallOption[] = [];
@@ -1194,9 +1212,16 @@ export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" |
     ids.forEach(id => counts.set(id, (counts.get(id) ?? 0) + 1));
     counts.forEach((count, id) => {
       const c = getCard(id);
-      if (!c || c.type !== "Monster") return;
+      if (!c || c.type !== (pz.kind === "Item" ? "Item" : "Monster")) return;
       if (alts.length > 0 && !alts.some(a => (pz.condMatch === "name" ? altHas(c.name, a) : altHas(c.attribute, a)))) return;
       if (pz.pay && costProblem(g, pz.side, c)) return;
+      if (pz.kind === "Item") {
+        // ไอเทมไม่มีช่องให้เลือก (ใช้ 0 เป็นตัวแทน) — แต่ต้องมีการ์ดเงื่อนไข (callRequires) บนสนามครบ
+        const req = (c.callRequires ?? []).map(n => n.trim()).filter(Boolean);
+        if (req.length > 0 && matchCallRequires(p, req).missing.length > 0) return;
+        out.push({ from: zone, cardId: id, count, positions: [0] });
+        return;
+      }
       const positions = FREE_CALL_POSITIONS.filter(pos => typeof checkCall(g, pz.side, c, pos) !== "string");
       if (positions.length > 0) out.push({ from: zone, cardId: id, count, positions });
     });
@@ -1215,22 +1240,29 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: Call
   const src = getCard(cur.cardId);
   let done = false;
   if (pick === null) {
-    log(g, `${nameOf(side)} เลือกไม่คอลมอนสเตอร์เพิ่ม${src ? ` (${src.name})` : ""}`);
+    log(g, `${nameOf(side)} เลือกไม่${cur.kind === "Item" ? "ติดตั้งไอเทม" : "คอลมอนสเตอร์"}เพิ่ม${src ? ` (${src.name})` : ""}`);
     done = true;
   } else {
     const opt = zoneCallOptions(g, cur).find(o => o.from === pick.from && o.cardId === pick.cardId);
     if (!opt) return { state, ok: false, msg: "คอลการ์ดใบนี้ไม่ได้ (ไม่ตรงเงื่อนไข ไม่อยู่ในโซนนั้นแล้ว หรือไม่มีช่อง/Size พอ)" };
     if (!opt.positions.includes(pick.position)) return { state, ok: false, msg: "ช่องที่เลือกลงไม่ได้ (มีมอนสเตอร์อยู่แล้วหรือ Size เกิน)" };
     const card = getCard(pick.cardId)!;
-    const plan = checkCall(g, side, card, pick.position);
+    const isItem = cur.kind === "Item";
+    const plan = isItem ? null : checkCall(g, side, card, pick.position);
     if (typeof plan === "string") return { state, ok: false, msg: plan };
     if (cur.pay) { const costErr = payCost(g, side, card); if (costErr) return { state, ok: false, msg: costErr }; }
     const zone = pick.from === "drop" ? p.dropZone : pick.from === "hand" ? p.hand : p.deck;
     zone.splice(zone.indexOf(pick.cardId), 1);
     if (pick.from === "deck") cur.usedDeck = true;
-    log(g, `${nameOf(side)} คอล ${card.name} จาก${ZONE_CALL_NAME[pick.from]}ลงสนาม${cur.pay ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${src ? ` — ${src.name}` : ""}`);
-    fx(g, { k: "cast", side, cardId: pick.cardId, label: "CALL!" });
-    placeCalled(g, side, pick.cardId, card, pick.position, plan);
+    if (isItem) {
+      log(g, `${nameOf(side)} ติดตั้ง ${card.name} เพิ่มจาก${ZONE_CALL_NAME[pick.from]}${cur.pay ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${src ? ` — ${src.name}` : ""}`);
+      fx(g, { k: "cast", side, cardId: pick.cardId, label: "EQUIP!" });
+      equipCardToField(g, side, pick.cardId, card, "extra");
+    } else {
+      log(g, `${nameOf(side)} คอล ${card.name} จาก${ZONE_CALL_NAME[pick.from]}ลงสนาม${cur.pay ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${src ? ` — ${src.name}` : ""}`);
+      fx(g, { k: "cast", side, cardId: pick.cardId, label: "CALL!" });
+      placeCalled(g, side, pick.cardId, card, pick.position, plan as CallPlan);
+    }
     cur.n -= 1;
     if (cur.n <= 0 || zoneCallOptions(g, cur).length === 0) done = true;
   }
@@ -1244,7 +1276,7 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: Call
     if (cur.resumeCounter && !g.pendingZoneCall && !g.pendingTarget && !g.pendingLook && !g.pendingSoul) afterCounter(g, side);
   }
   recalcAuras(g);
-  return { state: g, ok: true, msg: pick ? "คอลมอนสเตอร์สำเร็จ" : "ไม่คอล" };
+  return { state: g, ok: true, msg: pick ? (cur.kind === "Item" ? "ติดตั้งไอเทมสำเร็จ" : "คอลมอนสเตอร์สำเร็จ") : (cur.kind === "Item" ? "ไม่ติดตั้ง" : "ไม่คอล") };
 }
 
 export function createInitialState(
@@ -1431,7 +1463,7 @@ export function endTurn(state: GameState): GameState {
   const g = structuredClone(state);
   if (g.winner) return g;
   (["host", "guest"] as Side[]).forEach(s => {
-    [...g[s].monsters, ...(g[s].item ? [g[s].item!] : [])].forEach(m => {
+    [...g[s].monsters, ...itemsOf(g[s])].forEach(m => {
       m.tempPower = 0; m.tempCritical = 0; m.tempDefense = 0; m.tempSize = 0; m.tempSrc = undefined; m.nullified = false; m.tempGrantedSkills = undefined;
     });
   });
@@ -1481,7 +1513,7 @@ function payCost(g: GameState, side: Side, card: Card): string | null {
 
 // เงื่อนไขการลงแบบ "ต้องมีการ์ดชื่อ ... และ ... บนสนามก่อน" (callRequires): หาการ์ดบนสนามของเราที่ตรงกับแต่ละชื่อ (ใบละ 1 ครั้ง ชื่อตรงทั้งหมดมาก่อน แล้วค่อยชื่อที่มีข้อความนั้น)
 export function matchCallRequires(p: PlayerState, names: string[]): { uids: string[]; missing: string[] } {
-  const pool = [...p.monsters, ...(p.item ? [p.item] : [])];
+  const pool = [...p.monsters, ...itemsOf(p)];
   const used = new Set<string>();
   const missing: string[] = [];
   names.map(n => n.trim()).filter(Boolean).forEach(n => {
@@ -1496,12 +1528,12 @@ export function matchCallRequires(p: PlayerState, names: string[]): { uids: stri
 // เอาการ์ดเงื่อนไขออกจากสนามแล้วคืนรายการ (Soul ของแต่ละใบลงสุสาน) — ผู้เรียกนำ cardId ไปใส่ Soul ของการ์ดที่ลงใหม่
 function takeCallRequires(p: PlayerState, uids: string[]): string[] {
   const taken: string[] = [];
-  [...p.monsters, ...(p.item ? [p.item] : [])].filter(f => uids.includes(f.uid)).forEach(f => {
+  [...p.monsters, ...itemsOf(p)].filter(f => uids.includes(f.uid)).forEach(f => {
     taken.push(f.cardId);
     if (f.soul.length > 0) p.dropZone.push(...f.soul);
   });
   p.monsters = p.monsters.filter(m => !uids.includes(m.uid));
-  if (p.item && uids.includes(p.item.uid)) p.item = null;
+  uids.forEach(u => { if (isItemUid(p, u)) detachItem(p, u); });
   return taken;
 }
 
@@ -1613,7 +1645,7 @@ export function callMonster(state: GameState, side: Side, handIndex: number, pos
 // ผล: เจ้าของโซลได้ Power/Critical ตามการ์ดนั้น และใช้ความสามารถทั้งหมดของมันได้ · Soul ใบนี้ถอดไม่ได้ · ถ้าเจ้าของโซลออกจากสนามการ์ดทั้งคู่ลงสุสาน
 export function lgndCrossnizeTargets(state: GameState, side: Side): FieldCard[] {
   const p = state[side];
-  return [...p.monsters, ...(p.item ? [p.item] : [])];
+  return [...p.monsters, ...itemsOf(p)];
 }
 export function lgndCrossnize(state: GameState, side: Side, handIndex: number, targetUid: string, opts?: { free?: boolean }): Result {
   const cardId = state[side].hand[handIndex];
@@ -1784,7 +1816,7 @@ function recalcAurasCore(g: GameState) {
       pw += part.pw; df += part.df; cr += part.cr; pps += part.pps; cps += part.cps;
       setParts.push(part);
     });
-    [...p.monsters, ...(p.item ? [p.item] : [])].forEach(fc => {
+    [...p.monsters, ...itemsOf(p)].forEach(fc => {
       fc.auraPower = pw + pps * fc.soul.length; fc.auraDefense = df; fc.auraCritical = cr + cps * fc.soul.length; fc.auraSize = 0;
       fc.auraSrc = undefined;
       setParts.forEach(sp => {
@@ -1926,7 +1958,7 @@ function soulCondTargets(p: PlayerState, self: FieldCard | null, e: AutoEffect):
 }
 
 // ---- condBuff: เงื่อนไข "ถ้าบนสนามมีการ์ดใบอื่นที่มีคุณสมบัติ/ชื่อ ..." และผู้ได้รับบัฟ ----
-const fieldCardsOf = (q: PlayerState): FieldCard[] => [...q.monsters, ...(q.item ? [q.item] : [])];
+const fieldCardsOf = (q: PlayerState): FieldCard[] => [...q.monsters, ...itemsOf(q)];
 const textHas = (hay: string | undefined, needle: string) => !!hay && hay.toLowerCase().includes(needle);
 
 // selfToSoul: การ์ดอื่นบนสนามของเราที่ตรงคุณสมบัติ/ชื่อ (ไม่นับตัวเอง) — ว่าง = การ์ดอื่นใดก็ได้
@@ -1947,7 +1979,7 @@ function selfToSoulBlocked(g: GameState, side: Side, fc: FieldCard, sk: AutoSkil
 function moveSelfToSoul(g: GameState, side: Side, self: FieldCard, host: FieldCard) {
   const p = g[side];
   p.monsters = p.monsters.filter(m => m.uid !== self.uid);
-  if (p.item && p.item.uid === self.uid) p.item = null;
+  if (isItemUid(p, self.uid)) detachItem(p, self.uid);
   if (self.soul.length > 0) p.dropZone.push(...self.soul);
   host.soul.push(self.cardId);
   log(g, `${getCard(self.cardId)?.name ?? "การ์ด"} นำตัวเองเข้า Soul ของ ${cardOfFc(host)?.name ?? "การ์ด"} (รวม Soul ${host.soul.length})`);
@@ -2208,33 +2240,47 @@ export function castSpell(state: GameState, side: Side, handIndex: number): Resu
   return { state: g, ok: true, msg: `ร่าย ${card.name} สำเร็จ` };
 }
 
-export function equipItem(state: GameState, side: Side, handIndex: number): Result {
-  const err = guardTurn(state, side, "main");
-  if (err) return { state, ok: false, msg: err };
-  const g = structuredClone(state);
+// จำนวนช่องไอเทมสูงสุด: 1 + ช่องเพิ่มจากความสามารถถาวร "extraItemSlot" ของการ์ดบนสนาม (ที่ยังไม่ถูก Nullify)
+export function itemSlotLimit(g: GameState, side: Side): number {
+  let n = 1;
+  fieldCardsOf(g[side]).forEach(f => {
+    const c = cardOfFc(f);
+    if (!c) return;
+    [...(c.autoSkills ?? []), ...(f.grantedSkills ?? []), ...(f.tempGrantedSkills ?? [])].forEach(sk => {
+      if (sk.trigger !== "continuous" || !skillWorks(f, sk)) return;
+      sk.effects.forEach(e => { if (e.type === "extraItemSlot") n += Math.max(0, Math.floor(e.value || 0)); });
+    });
+  });
+  return n;
+}
+
+// วางไอเทมที่สร้างใหม่ลงสนาม
+//  replace = ติดตั้งปกติ/Transform: ถ้ายังมีช่องว่าง (จำนวนไอเทม < ช่องสูงสุด) เพิ่มเข้าไป ไม่งั้นไอเทมหลักเดิมถูกแทนที่ลงสุสาน
+//  extra   = จากความสามารถ (equipItemFromZone): เพิ่มเสมอ ไม่ทับของเดิม (เกินจำนวนช่องก็ได้)
+function placeItem(g: GameState, side: Side, fc: FieldCard, mode: "replace" | "extra") {
   const p = g[side];
-  const cardId = p.hand[handIndex];
-  const card = cardId ? getCard(cardId) : undefined;
-  if (!card) return { state, ok: false, msg: "ไม่พบการ์ดใบนี้ในมือ" };
-  if (card.type !== "Item") return { state, ok: false, msg: `${card.name} ไม่ใช่ไอเทม` };
-
-  const reqNames = (card.callRequires ?? []).map(n => n.trim()).filter(Boolean);
-  let absorbUids: string[] = [];
-  if (reqNames.length > 0) {
-    const m = matchCallRequires(p, reqNames);
-    if (m.missing.length > 0) return { state, ok: false, msg: `ติดตั้ง ${card.name} ไม่ได้ — ต้องมีการ์ดเหล่านี้บนสนามก่อน: ${m.missing.map(n => `“${n}”`).join(", ")}` };
-    absorbUids = m.uids;
+  const room = itemsOf(p).length < itemSlotLimit(g, side);
+  if (mode === "replace" && !room && p.item) {
+    const old = p.item;
+    p.dropZone.push(old.cardId, ...old.soul);
+    log(g, `${cardOfFc(old)?.name ?? "ไอเทมเดิม"} ถูกแทนที่และลงสุสาน`);
+    p.item = fc;
+    return;
   }
+  if (!p.item) p.item = fc;
+  else p.extraItems = [...(p.extraItems ?? []), fc];
+}
 
-  const costErr = payCost(g, side, card);
-  if (costErr) return { state, ok: false, msg: `ติดตั้ง ${card.name} ไม่ได้ — ${costErr}` };
-
+// ติดตั้งไอเทมลงสนามหลังจ่ายค่าใช้จ่ายและเอาการ์ดออกจากโซนเดิมแล้ว: Soul จากการ์ดเงื่อนไข, Buddy Call, เอฟเฟกต์ "เมื่อลงสนาม"
+function equipCardToField(g: GameState, side: Side, cardId: string, card: Card, mode: "replace" | "extra"): FieldCard {
+  const p = g[side];
+  const reqNames = (card.callRequires ?? []).map(n => n.trim()).filter(Boolean);
+  const absorbUids = reqNames.length > 0 ? matchCallRequires(p, reqNames).uids : [];
   const absorbedNames = absorbUids.length > 0 ? takeCallRequires(p, absorbUids) : [];
-  if (p.item) p.dropZone.push(p.item.cardId, ...p.item.soul);
-  p.hand.splice(handIndex, 1);
-  p.item = newFieldCard(cardId, 0);
+  const fc = newFieldCard(cardId, 0);
+  placeItem(g, side, fc, mode);
   if (absorbedNames.length > 0) {
-    p.item.soul.push(...absorbedNames);
+    fc.soul.push(...absorbedNames);
     log(g, `${card.name} นำ ${absorbedNames.map(id => getCard(id)?.name ?? "การ์ด").join(", ")} จากสนามเข้า Soul`);
   }
   log(g, `${card.name} ถูกติดตั้ง!`);
@@ -2248,9 +2294,33 @@ export function equipItem(state: GameState, side: Side, handIndex: number): Resu
     log(g, `Buddy Call "${card.name}"! ได้รับ Buddy Gift`);
     if (g.rules.buddyCallLife > 0) mLife(g, side, g.rules.buddyCallLife);
   }
-  applyEffects(g, side, card, "onCall", { fc: p.item });
-  if (isBuddyCall) applyEffects(g, side, card, "onBuddyCall", { fc: p.item });
+  applyEffects(g, side, card, "onCall", { fc });
+  if (isBuddyCall) applyEffects(g, side, card, "onBuddyCall", { fc });
   recalcAuras(g);
+  return fc;
+}
+
+export function equipItem(state: GameState, side: Side, handIndex: number): Result {
+  const err = guardTurn(state, side, "main");
+  if (err) return { state, ok: false, msg: err };
+  const g = structuredClone(state);
+  const p = g[side];
+  const cardId = p.hand[handIndex];
+  const card = cardId ? getCard(cardId) : undefined;
+  if (!card) return { state, ok: false, msg: "ไม่พบการ์ดใบนี้ในมือ" };
+  if (card.type !== "Item") return { state, ok: false, msg: `${card.name} ไม่ใช่ไอเทม` };
+
+  const reqNames = (card.callRequires ?? []).map(n => n.trim()).filter(Boolean);
+  if (reqNames.length > 0) {
+    const m = matchCallRequires(p, reqNames);
+    if (m.missing.length > 0) return { state, ok: false, msg: `ติดตั้ง ${card.name} ไม่ได้ — ต้องมีการ์ดเหล่านี้บนสนามก่อน: ${m.missing.map(n => `“${n}”`).join(", ")}` };
+  }
+
+  const costErr = payCost(g, side, card);
+  if (costErr) return { state, ok: false, msg: `ติดตั้ง ${card.name} ไม่ได้ — ${costErr}` };
+
+  p.hand.splice(handIndex, 1);
+  equipCardToField(g, side, cardId, card, "replace");
   return { state: g, ok: true, msg: `ติดตั้ง ${card.name}` };
 }
 
@@ -2282,10 +2352,6 @@ export function transformCard(state: GameState, side: Side, src: TransformSource
   if (c.gauge > 0) mPayGauge(g, side, c.gauge);
   if (c.life > 0) p.life -= c.life;
 
-  if (p.item) {
-    p.dropZone.push(p.item.cardId, ...p.item.soul);
-    log(g, `${cardOfFc(p.item)?.name ?? "ไอเทมเดิม"} ถูกแทนที่และลงสุสาน`);
-  }
   const item = newFieldCard(cardId, 0);
   if (src.zone === "hand") {
     p.hand.splice(src.index, 1);
@@ -2296,7 +2362,7 @@ export function transformCard(state: GameState, side: Side, src: TransformSource
     item.state = old.state;
     item.attacks = old.attacks;
   }
-  p.item = item;
+  placeItem(g, side, item, "replace"); // มีช่องไอเทมว่างก็เพิ่มเข้าไป ไม่งั้นแทนที่ไอเทมหลักเดิม
   log(g, `🔄 ${nameOf(side)} Transform ${card.name} → กลายเป็นไอเทม! (จ่าย ${[c.gauge > 0 ? `เกจ ${c.gauge}` : "", c.life > 0 ? `Life ${c.life}` : ""].filter(Boolean).join(" + ") || "0"})`);
   fx(g, { k: "cast", side, cardId, label: "TRANSFORM!" });
   recalcAuras(g);
@@ -2409,7 +2475,7 @@ export function declareAttack(
 ): Result {
   // มอนสเตอร์ไม้ตายโจมตีได้ทั้งใน Attack Phase และ Final Phase (ใน Final Phase โจมตีได้เฉพาะมอนสเตอร์ไม้ตาย)
   const atkUids = [...new Set([attackerUid, ...linkUids])];
-  const allImpact = atkUids.every(u => { const f = findFc(state[side], u); return !!f && f !== state[side].item && isMonsterImpact(cardOfFc(f)); });
+  const allImpact = atkUids.every(u => { const f = findFc(state[side], u); return !!f && !isItemUid(state[side], f.uid) && isMonsterImpact(cardOfFc(f)); });
   // Sandbox (opts.anyFinal): มอนสเตอร์ธรรมดา/ไอเทมก็โจมตีใน Final Phase ได้
   const err = state.phase === "final" && (allImpact || opts?.anyFinal) ? guardTurn(state, side, "final")
     : state.phase === "final" && !baseGuard(state, side) && !state.battle && !state.moveWindow ? "Final Phase มีเฉพาะมอนสเตอร์ไม้ตายเท่านั้นที่โจมตีได้"
@@ -2661,7 +2727,7 @@ function setActAffordable(p: PlayerState, c: Card, timing: CounterTiming | null)
     need = Math.max(need, n);
   });
   if (need === 0) return true;
-  return [...p.monsters, ...(p.item ? [p.item] : [])].some(m => removableSoulCount(m) >= need);
+  return [...p.monsters, ...itemsOf(p)].some(m => removableSoulCount(m) >= need);
 }
 function setActOptions(state: GameState, side: Side, timing: CounterTiming | null, anytime: boolean): CounterOption[] {
   const p = state[side];
@@ -2697,7 +2763,7 @@ export function counterOptions(state: GameState, side: Side): CounterOption[] {
     if (c && !callSelfEffect(c) && counterSkills(c, "onCounter", timing).length > 0 && !cardLimitReached(state, side, c) && canAffordExtra(p, c, "onCounter", timing, false)) out.push({ zone: "set", index: i });
   });
   out.push(...setActOptions(state, side, timing, false));
-  [...p.monsters, ...(p.item ? [p.item] : [])].forEach(fc => {
+  [...p.monsters, ...itemsOf(p)].forEach(fc => {
     const c = cardOfFc(fc);
     if (!c) return;
     actSkillIdxs(c, timing, false).filter(idx => skillWorks(fc, c.autoSkills![idx])).forEach(idx => {
@@ -2926,7 +2992,7 @@ export function freeCounterOptions(state: GameState, side: Side): CounterOption[
     if (c && !callSelfEffect(c) && usableAnytime(c, "onCounter") && !cardLimitReached(state, side, c) && canAffordExtra(p, c, "onCounter", null, false)) out.push({ zone: "set", index: i });
   });
   out.push(...setActOptions(state, side, null, true));
-  [...p.monsters, ...(p.item ? [p.item] : [])].forEach(fc => {
+  [...p.monsters, ...itemsOf(p)].forEach(fc => {
     const c = cardOfFc(fc);
     if (!c) return;
     actSkillIdxs(c, null, true).filter(idx => skillWorks(fc, c.autoSkills![idx])).forEach(idx => {
@@ -3137,14 +3203,14 @@ function resolveBattle(g: GameState) {
   let parts = b.linkUids
     .map(u => findFc(me, u))
     .filter((x): x is FieldCard => !!x)
-    .map(fc => ({ fc, card: cardOfFc(fc)!, isItem: me.item?.uid === fc.uid }))
+    .map(fc => ({ fc, card: cardOfFc(fc)!, isItem: isItemUid(me, fc.uid) }))
     .filter(x => !!x.card);
   if (parts.length === 0) { log(g, "ผู้โจมตีหายไปแล้ว การโจมตีไม่เกิดผล"); return; }
 
   // จบการต่อสู้: ตัวที่ยังอยู่และยังโจมตีได้อีกจะ Stand กลับ ที่เหลือ Rest ค้างไว้จนเทิร์นถัดไปของเรา
   const finish = () => {
     parts.forEach(({ fc, card }) => {
-      const alive = me.monsters.some(m => m.uid === fc.uid) || me.item?.uid === fc.uid;
+      const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
       if (!alive) return;
       if (fc.attacks < maxAttacks(card) && standLocked(g, fc)) {
         fc.state = "rest";
@@ -3181,7 +3247,7 @@ function resolveBattle(g: GameState) {
       if (g.pendingZoneCall) g.pendingZoneCall.resumeCounter = true;
       return;
     }
-    parts = parts.filter(x => me.monsters.some(m => m.uid === x.fc.uid) || me.item?.uid === x.fc.uid);
+    parts = parts.filter(x => me.monsters.some(m => m.uid === x.fc.uid) || isItemUid(me, x.fc.uid));
     if (parts.length === 0) { log(g, "ผู้โจมตีหายไปแล้ว การโจมตีไม่เกิดผล"); return; }
   }
 
@@ -3232,7 +3298,7 @@ function resolveBattle(g: GameState) {
 
     if (targetDestroyed) {
       parts.forEach(({ fc, card }) => {
-        const alive = me.monsters.some(m => m.uid === fc.uid) || me.item?.uid === fc.uid;
+        const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
         if (alive) { applyEffects(g, side, card, "onDestroyEnemy", { fc }); fireSet(g, side, "onDestroyEnemy", { fc }); }
       });
       if (penetrate && chosen.position === 1 && !g.winner) {
@@ -3240,14 +3306,14 @@ function resolveBattle(g: GameState) {
         log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${pen} (Counter ลด ${cutBy})` : ""}`);
         if (pen > 0) mLife(g, oppSide, -pen);
         if (pen > 0 && !g.winner) parts.forEach(({ fc, card }) => {
-          const alive = me.monsters.some(m => m.uid === fc.uid) || me.item?.uid === fc.uid;
+          const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
           if (alive) { applyEffects(g, side, card, "onDamage", { fc }); fireSet(g, side, "onDamage", { fc }); }
         });
       }
     }
   } else {
     // ไอเทมของฝั่งที่ถูกโจมตีมี Defense: ถ้า Power รวมของผู้โจมตี < Defense ของไอเทม → ป้องกันได้ ผู้เล่นไม่ได้รับดาเมจ
-    const guard = foe.item;
+    const guard = itemsOf(foe).filter(it => !it.nullified).sort((a, b) => statsOf(b).defense - statsOf(a).defense)[0]; // ไอเทมหลายใบ: ใช้ใบที่ Defense สูงสุดป้องกัน
     const guardCard = guard ? cardOfFc(guard) : undefined;
     const guardDef = guard && guardCard && !guard.nullified ? statsOf(guard).defense : 0;
     if (guardDef > 0 && total.power < guardDef) {
@@ -3258,7 +3324,7 @@ function resolveBattle(g: GameState) {
       log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${dealt} (Counter ลด ${cutBy})` : ""}${linkNote}`);
       if (dealt > 0) mLife(g, oppSide, -dealt);
       if (dealt > 0 && !g.winner) parts.forEach(({ fc, card }) => {
-        const alive = me.monsters.some(m => m.uid === fc.uid) || me.item?.uid === fc.uid;
+        const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
         if (alive) { applyEffects(g, side, card, "onDamage", { fc }); fireSet(g, side, "onDamage", { fc }); }
       });
     }
@@ -3290,9 +3356,9 @@ export function sandboxMoveCard(
       cardId = m.cardId;
       p.dropZone.push(...m.soul);
       p.monsters = p.monsters.filter(mo => mo.uid !== uidOrIndex);
-    } else if (p.item?.uid === uidOrIndex) {
-      cardId = p.item.cardId;
-      p.item = null;
+    } else if (isItemUid(p, String(uidOrIndex))) {
+      const it = detachItem(p, String(uidOrIndex));
+      cardId = it?.cardId ?? null;
     }
   } else if (from === "dropZone") {
     const idx = typeof uidOrIndex === "number" ? uidOrIndex : parseInt(uidOrIndex);
@@ -3456,7 +3522,7 @@ export function reconcileHandMods(prev: GameState, next: GameState): void {
     const departed = left.filter(x => !x.used && !modIsEmpty(x.mod));
     if (departed.length) {
       const before = new Set<string>([...a.monsters.map(m => m.uid), ...(a.item ? [a.item.uid] : [])]);
-      const fresh = [...b.monsters, ...(b.item ? [b.item] : [])].filter(f => !before.has(f.uid));
+      const fresh = [...b.monsters, ...itemsOf(b)].filter(f => !before.has(f.uid));
       departed.forEach(d => {
         const fc = fresh.find(f => f.cardId === d.id && !f.manualPower && !f.manualDefense && !f.manualCritical && !f.manualSize);
         if (!fc || !d.mod) return;

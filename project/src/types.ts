@@ -83,6 +83,8 @@ export type AutoEffectType =
   | "chooseAddSoul"           // เลือกการ์ดบนสนามของเรา แล้วนำการ์ดจากสุสาน/บนกองเด็คเข้า Soul ของการ์ดที่เลือก (เช่น ตอนร่ายเวท)
   | "noStandOpponentMonster"  // เลือกมอนสเตอร์ศัตรู N ตัว: ไม่สามารถ Stand ได้ในเทิร์นนี้ (Stand กลับจาก Double Attack / เอฟเฟกต์ Stand ไม่ได้)
   | "nullifyProofSelf"        // ตัวทำเครื่องหมาย: สกิลที่มีเอฟเฟกต์นี้ "ไม่สามารถถูกยกเลิกด้วยความสามารถ (Nullify) ได้" — การ์ดถูก Nullify แล้วสกิลนี้ยังทำงาน (ไม่ทำอะไรเพิ่ม)
+  | "extraItemSlot"           // ถาวร: ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น value ช่อง (ติดตั้งไอเทมจากมือได้หลายใบโดยไม่ทับของเดิม)
+  | "equipItemFromZone"       // เลือกไอเทมจากมือ/สุสาน/เด็ค (ตามเงื่อนไขชื่อ/คุณสมบัติ) ติดตั้งเพิ่มโดยไม่ทับไอเทมเดิม (เกินจำนวนช่องก็ได้)
   | "callCostAura"            // ถาวร: ขณะการ์ดนี้อยู่ในสนามของเรา Call Cost ของการ์ดอื่น (ในมือ) ที่มีชื่อ/คุณสมบัติตามกำหนด ลดลง value หน่วย (ไม่ต่ำกว่า 0)
   | "callCostReduce"          // ถาวร: ถ้ามีการ์ดชื่อ ... หรือการ์ดที่มีคุณสมบัติ ... อยู่ในสนาม → Call Cost ของการ์ดใบนี้ลดลง value หน่วย (ไม่ต่ำกว่า 0)
   | "callSelf"                // (Counter จากมือ) คอลมอนสเตอร์ใบนี้จากมือลงช่องที่เลือก (จ่าย / ไม่จ่าย Call Cost ตามที่ตั้ง)
@@ -145,6 +147,8 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "negateSpell", label: "[Counter] ยกเลิกเวทที่ศัตรูร่าย", hint: "ใส่ 1" },
   { value: "noStandOpponentMonster", label: "ห้ามมอนสเตอร์ศัตรู Stand ในเทิร์นนี้", hint: "จำนวนตัว" },
   { value: "nullifyProofSelf", label: "ความสามารถนี้ไม่สามารถถูกยกเลิกด้วยความสามารถได้", hint: "ใส่ 1" },
+  { value: "extraItemSlot", label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น (ใส่ไอเทมได้หลายใบ)", hint: "เพิ่มกี่ช่อง" },
+  { value: "equipItemFromZone", label: "ติดตั้งไอเทมเพิ่มจากมือ/สุสาน/เด็ค (ไม่ทับไอเทมเดิม)", hint: "ติดตั้งกี่ใบ" },
   { value: "callCostAura", label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม ลด Call Cost ของการ์ดที่มีชื่อ/คุณสมบัติที่กำหนด", hint: "ลดกี่หน่วย" },
   { value: "callCostReduce", label: "ถาวร: ลด Call Cost ของการ์ดนี้ เมื่อมีการ์ด/คุณสมบัติที่กำหนดอยู่ในสนาม", hint: "ลดกี่หน่วย" },
   { value: "callSelf", label: "คอลการ์ดใบนี้ลงช่องใดก็ได้ (Counter จากมือ / เมื่อออกจาก Soul) เฉพาะมอนสเตอร์", hint: "ใส่ 1" },
@@ -371,7 +375,7 @@ export interface CustomKeyword {
   help?: string;
 }
 
-export interface SpellWindow { casterSide: "host" | "guest"; cardId: string; negated: boolean; impactCall?: { position: number; ignoreSize?: boolean; soulN?: number } } // impactCall = กำลัง Impact Call มอนสเตอร์ไม้ตาย (การ์ดยังไม่ลงสนาม รอผ่านจังหวะ Counter)
+export interface SpellWindow { casterSide: "host" | "guest"; cardId: string; negated: boolean; reduceBy?: number; impactCall?: { position: number; ignoreSize?: boolean; soulN?: number } } // impactCall = กำลัง Impact Call มอนสเตอร์ไม้ตาย (การ์ดยังไม่ลงสนาม รอผ่านจังหวะ Counter)
 export interface PendingLook {
   side: "host" | "guest";
   cardId: string;          // การ์ดที่ใช้ความสามารถนี้
@@ -490,6 +494,7 @@ export interface PlayerState {
   setActUsed?: Record<string, number>; // ใช้ Counter 【Act】 ของการ์ด Set ไปแล้วในเทิร์นไหน (key = ชื่อไอดี#ลำดับ) // การ์ดที่ Set ไว้ (คว่ำ) ใช้เป็น Counter Act ได้
   monsters: FieldCard[];
   item: FieldCard | null;
+  extraItems?: FieldCard[]; // ไอเทมเพิ่มเติม (ใส่ได้หลายใบจากความสามารถ) — ช่อง item คือใบหลัก; ถ้า item ว่างจะไม่มีใบเพิ่มเติม
   flagId: string;
   buddyId: string | null;
   buddyIds?: string[];        // Buddy ทั้งหมดของผู้เล่น (1-4 ตัว)
@@ -512,6 +517,7 @@ export interface GameState {
   pendingLook?: PendingLook | null; // รอผู้เล่นเลือกการ์ดหลังดูกอง
   pendingZoneCall?: {                   // รอผู้เล่นเลือกมอนสเตอร์จากสุสาน/เด็คเพื่อคอลลงสนาม (callFromZone)
     side: "host" | "guest"; cardId: string; n: number; zones: CallZone[];
+    kind?: "Monster" | "Item"; // Item = เลือกไอเทมมาติดตั้งเพิ่ม (equipItemFromZone) · ไม่ระบุ = มอนสเตอร์ (callFromZone)
     condMatch?: "attr" | "name"; condText?: string; pay?: boolean; shuffle?: boolean; usedDeck?: boolean;
     cont: { skills: AutoSkill[]; fcUid?: string } | null; resumeCounter?: boolean;
   } | null;

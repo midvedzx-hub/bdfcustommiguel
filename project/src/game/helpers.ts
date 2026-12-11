@@ -72,6 +72,12 @@ export function effectText(e: AutoEffect): string {
       const txt = (e.condText ?? "").trim();
       return `คอลมอนสเตอร์${txt ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${txt}” ` : ""}จาก${zs}ลงสนาม ${v} ตัว${e.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${e.shuffleAfter && (!e.callZones || e.callZones.includes("deck")) ? " แล้วสับเด็ค" : ""}`;
     }
+    case "equipItemFromZone": {
+      const zs = (e.callZones && e.callZones.length ? e.callZones : ["hand", "drop", "deck"]).map(z => (z === "drop" ? "สุสาน" : z === "hand" ? "มือ" : "เด็ค")).join("หรือ");
+      const txt = (e.condText ?? "").trim();
+      return `ติดตั้งไอเทม${txt ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${txt}” ` : ""}จาก${zs}เพิ่ม ${v} ใบ โดยไม่ทับไอเทมเดิม${e.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}`;
+    }
+    case "extraItemSlot": return `ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น ${v} ช่อง (ติดตั้งไอเทมได้ ${v + 1} ใบโดยไม่ทับของเดิม)`;
     case "dropCallFree": {
       const w = e.dropCallTurns === "mine" ? "ตอนเริ่มเทิร์นของเรา" : e.dropCallTurns === "opp" ? "ตอนเริ่มเทิร์นของศัตรู" : "ตอนเริ่มเทิร์นของทุกฝ่าย";
       return `เมื่อการ์ดนี้อยู่ในสุสาน ${w} สามารถ Call การ์ดนี้ลงสนามโดยไม่จ่าย Call Cost ได้`;

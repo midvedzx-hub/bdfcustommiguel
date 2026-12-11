@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Card, Flag, FxEvent, GameState } from "@/types";
 import { CardView } from "@/components/CardView";
-import { statsOf } from "@/game/engine";
+import { statsOf, itemsOf, isItemUid } from "@/game/engine";
 import { playSfx } from "@/game/sfx";
 
 /* เลเยอร์เอฟเฟกต์ลอยเหนือสนาม (position: fixed)
@@ -143,7 +143,7 @@ export function FxLayer({ game, cardOf, flagOf, onHide }: {
           const flyers = ev.units.map(u => {
             const from = pointOf(slotId(ev.side, u.pos));
             const c = cardOf(u.cardId);
-            const fc = u.pos < 0 ? lead.item : lead.monsters.find(m => m.uid === u.uid);
+            const fc = u.pos < 0 ? itemsOf(lead).find(i => i.uid === u.uid) : lead.monsters.find(m => m.uid === u.uid);
             return from && c ? { u, c, from, fc: fc ?? null } : null;
           }).filter((x): x is NonNullable<typeof x> => !!x);
           if (flyers.length === 0) break;
@@ -424,9 +424,9 @@ function takeSnap(g: GameState): Snap {
   const mk = (side: Side) => {
     const p = g[side];
     const cards: Snap["sides"][Side]["cards"] = {};
-    [...p.monsters, ...(p.item ? [p.item] : [])].forEach(fc => {
+    [...p.monsters, ...itemsOf(p)].forEach(fc => {
       const st = statsOf(fc);
-      cards[fc.uid] = { pw: st.power, df: st.defense, cr: st.critical, rest: fc.state === "rest", nul: !!fc.nullified, pos: p.item?.uid === fc.uid ? -1 : fc.position };
+      cards[fc.uid] = { pw: st.power, df: st.defense, cr: st.critical, rest: fc.state === "rest", nul: !!fc.nullified, pos: isItemUid(p, fc.uid) ? -1 : fc.position };
     });
     return { gauge: p.gaugePile.length, deck: p.deck.length, drop: p.dropZone.length, cards };
   };

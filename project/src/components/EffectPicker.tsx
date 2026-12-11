@@ -93,6 +93,8 @@ const META: Record<string, { g: Group; q: string }> = {
   dropToDeckBottom: { g: G_ZONE, q: "สุสานกลับใต้เด็ค สับเด็ค shuffle deck bottom" },
   shuffleDeck: { g: G_ZONE, q: "สับเด็ค shuffle" },
   lookTop: { g: G_ZONE, q: "ดูการ์ดบนสุด look top ค้นเด็ค" },
+  equipItemFromZone: { g: G_ZONE, q: "ติดตั้ง ไอเทม เพิ่ม จากมือ สุสาน เด็ค ไม่ทับ ไอเทมหลายใบ equip item" },
+  extraItemSlot: { g: G_BUFF, q: "ช่องไอเทม เพิ่ม ไอเทมหลายใบ ใส่ไอเทมได้มากกว่า 1 ใบ extra item slot ขณะอยู่ในสนาม" },
   callFromZone: { g: G_ZONE, q: "คอล call มอนสเตอร์ ลงสนาม จากสุสาน เด็ค มือ คุณสมบัติ ตอนโจมตี ค้นเด็ค ฟรี" },
   namedToHand: { g: G_ZONE, q: "ค้นการ์ดตามชื่อ ขึ้นมือ search" },
 
@@ -117,6 +119,7 @@ export function newEffect(type: AutoEffectType): AutoEffect {
   const defaults: Partial<Record<AutoEffectType, number>> = { buffPower: 5000, buffDefense: 5000, powerPerSoul: 1000, soulCond: 2, lookTop: 3, lifelink: 1000 };
   const e: AutoEffect = { type, value: defaults[type] ?? 1 };
   if (type === "callFromZone") { e.callZones = ["drop", "deck"]; e.shuffleAfter = true; }
+  if (type === "equipItemFromZone") { e.callZones = ["hand", "drop", "deck"]; e.shuffleAfter = true; }
   return e;
 }
 

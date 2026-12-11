@@ -1,5 +1,5 @@
 import type { Card, Deck, Flag, GameState, RuleSet } from "@/types";
-import { getCard } from "@/game/engine";
+import { getCard, itemsOf } from "@/game/engine";
 
 import { kv } from "@/kv";
 // เซฟเกมที่กำลังเล่นค้างอยู่ (บอท / ออนไลน์) ไว้ใน localStorage — เปิดเกมใหม่แล้ว "เล่นต่อ" ได้
@@ -25,7 +25,7 @@ function idsOfSide(p: SideState, out: Set<string>) {
   [p.deck, p.hand, p.gaugePile, p.dropZone, p.setZone, p.buddyIds ?? [], p.buddiesCalled ?? []].forEach(a => a.forEach(id => out.add(id)));
   (p.setSoul ?? []).forEach(a => a.forEach(id => out.add(id)));
   if (p.buddyId) out.add(p.buddyId);
-  [...p.monsters, ...(p.item ? [p.item] : [])].forEach(m => { out.add(m.cardId); m.soul.forEach(id => out.add(id)); });
+  [...p.monsters, ...itemsOf(p)].forEach(m => { out.add(m.cardId); m.soul.forEach(id => out.add(id)); });
   (p.soulCallOffers ?? []).forEach(o => out.add(o.cardId));
 }
 export function collectStateCardIds(state: GameState): string[] {
