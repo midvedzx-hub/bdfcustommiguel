@@ -45,6 +45,7 @@ export const KEYWORD_DEFS: KeywordDef[] = [
   { id: "Transform", cat: "call", engine: false, help: TAG + "การแปลงร่าง" },
   { id: "Impact Transform", cat: "call", engine: false, help: TAG + "การแปลงร่างผ่าน Impact" },
   { id: "Class Change", cat: "call", engine: false, help: TAG + "เปลี่ยนคลาสเพื่อเพิ่มพลังหรือเปลี่ยนความสามารถ" },
+  { id: "LGND-Crossnize", cat: "call", effect: "lgndCrossnize", engine: true, help: "ผสานการ์ดนี้จากมือเข้าเป็น Soul ของมอนสเตอร์/ไอเทมบนสนาม (Main Phase) → เจ้าของโซลได้ Power และ Critical ตามการ์ดนี้ และใช้ความสามารถทั้งหมดของการ์ดนี้ได้ · Soul ใบนี้ถอดออกไม่ได้ (Soulguard/เอฟเฟกต์ถอด Soul ใช้ไม่ได้) · ถ้าเจ้าของโซลออกจากสนาม การ์ดทั้งคู่ลงสุสาน" },
   { id: "Crossnize", cat: "call", engine: false, help: TAG + "กลไกการผสานอุปกรณ์/อาวุธ" },
   { id: "Crossnize/EX", cat: "call", engine: false, help: TAG + "รูปแบบขยายของ Crossnize" },
   { id: "Equipment Change", cat: "call", engine: false, help: TAG + "เปลี่ยนอุปกรณ์ที่ติดตั้ง (เกมนี้การติดตั้งไอเทมใหม่จะทับไอเทมเดิมอยู่แล้ว)" },

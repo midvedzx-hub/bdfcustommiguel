@@ -15,7 +15,7 @@ import { keywordValue,
   goToAttack, goToFinal, mulligan, callSoulCap, freeCallPositions, resolveFreeCall, zoneCallOptions, resolveZoneCall, transformCard, legalTargets, statsOf, counterOptions, callSelfSlots, impactCastProblem, effCostCard, soulCallOffers, useSoulCall, counterCardOf, counterAct, counterExtraCostLabel, handPlayability, counterBlockedHand, counterHandCost, counterSkillLabel, freeCounterOptions, useCounterAnytime,
   passCounter, maxAttacks, hasKeyword, changeLife, addGauge, addLog, POSITION_NAMES,
   sandboxMoveCard, sandboxPlace, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
-  sandboxAdjustStat, sandboxAdjustSize, sandboxAdjustHandStat, reconcileHandMods, handModOf, handStatsOf, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
+  sandboxAdjustStat, sandboxAdjustSize, sandboxAdjustHandStat, reconcileHandMods, lgndCrossnize, lgndCrossnizeTargets, crossnizedSoulIndexes, removableSoulCount, handModOf, handStatsOf, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
   maskForSpectator, collectPublicCardIds,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
@@ -1646,6 +1646,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
   function renderHandBar() {
     if (handSel === null) return null;
+    const p_isItem = (u: string) => me.item?.uid === u;
     const card = cardOf(me.hand[handSel] ?? "");
     if (!card) return null;
     const counterNow = freeOpts.some(o => o.zone === "hand" && o.index === handSel);
@@ -1678,6 +1679,17 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             {isMyTurn && isMonsterImpact(card) && game.phase !== "final" && <span className="text-xs text-rose-300 self-center">มอนสเตอร์ไม้ตายลงสนามได้เฉพาะ Impact Call ใน Final Phase (เทิร์นละ 1 ใบ)</span>}
             {card.type === "Spell" && <button onClick={() => tryCast(handSel)} className={`${btn} ${counterOnly ? "bg-slate-700" : "bg-sky-600 hover:bg-sky-500"}`}>{hasSetKeyword(card) ? "ร่าย → วางลงช่อง Set" : "ร่ายเวท"}</button>}
             {canTransform(card) && <button onClick={() => tryTransform({ zone: "hand", index: handSel })} className={`${btn} bg-fuchsia-600 hover:bg-fuchsia-500`}>🔄 Transform (จ่าย {transformCostLabel(card)})</button>}
+            {hasKeyword(card, "lgndCrossnize") && (isMyTurn && game.phase === "main" || sandbox) && (
+              <div className="basis-full flex flex-wrap gap-2 items-center rounded-lg border border-fuchsia-700/60 bg-fuchsia-950/30 px-2 py-1.5">
+                <span className="text-xs font-bold text-fuchsia-300">🔗 LGND-Crossnize → เป็น Soul ของ:</span>
+                {lgndCrossnizeTargets(game, mySide).length === 0 && <span className="text-xs text-slate-400">ไม่มีมอนสเตอร์/ไอเทมบนสนาม</span>}
+                {lgndCrossnizeTargets(game, mySide).map(t => (
+                  <button key={t.uid} onClick={() => { if (act("LGND-Crossnize ไม่ได้", s => lgndCrossnize(s, mySide, handSel, t.uid, { free: sandbox && !(isMyTurn && game.phase === "main") }))) setHandSel(null); }}
+                    className={`${btn} bg-fuchsia-700 hover:bg-fuchsia-600`}>{cardOf(t.cardId)?.name ?? "การ์ด"}{p_isItem(t.uid) ? " (ไอเทม)" : ` (${POSITION_NAMES[t.position]})`}</button>
+                ))}
+                <span className="basis-full text-[10px] text-slate-400">ได้ Power/Critical ของการ์ดนี้ ใช้ความสามารถของมันได้ · ถอดออกไม่ได้ · ถ้าเจ้าของโซลออกจากสนาม การ์ดทั้งคู่ลงสุสาน</span>
+              </div>
+            )}
             {card.type === "Item" && <button onClick={() => tryEquip(handSel)} className={`${btn} bg-emerald-600 hover:bg-emerald-500`}>ติดตั้งไอเทม</button>}
             {card.type === "Impact" && (isMyTurn || impactNow) && <button onClick={() => tryCast(handSel)} title={impactCastCondText(card)} className={`${btn} ${impactCastProblem(game, mySide, card) ? "bg-rose-900 hover:bg-rose-800" : "bg-rose-600 hover:bg-rose-500"}`}>ใช้ Impact ({impactCastCondText(card) || "Final Phase"})</button>}
             {counterNow && !cs && <button onClick={() => { const o = freeOpts.find(x => x.zone === "hand" && x.index === handSel); if (o) { doFreeCounter(o); setHandSel(null); } }} className={`${btn} bg-sky-600 hover:bg-sky-500`}>⚡ ใช้ Counter ทันที</button>}
@@ -2654,7 +2666,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           </div>
           <div className="mt-2 grid grid-cols-2 gap-1">
             <button onClick={() => setMenuTarget({ kind: "soul", side, uid: fc.uid })} className={`${sb} !bg-violet-800 hover:!bg-violet-700`}>＋ ใส่ Soul…</button>
-            <button onClick={() => setMenuTarget({ kind: "soul", side, uid: fc.uid })} className={`${sb} !bg-violet-900 hover:!bg-violet-800`}>－ ถอด Soul ({fc.soul.length})…</button>
+            <button onClick={() => setMenuTarget({ kind: "soul", side, uid: fc.uid })} className={`${sb} !bg-violet-900 hover:!bg-violet-800`}>－ ถอด Soul ({removableSoulCount(fc)})…</button>
           </div>
           {!isItem && (
             <div className="mt-2 flex gap-1 flex-wrap">
@@ -2718,6 +2730,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       const tUid = menuTarget.uid;
       const side = menuTarget.side;
       const mine = side === mySide;
+      const lockedIdx = fc ? crossnizedSoulIndexes(fc) : new Set<number>(); // Soul ที่ผสานด้วย LGND-Crossnize ถอดไม่ได้
       const mini = (id: string, i: number, onPick: () => void, title: string) => {
         const c = cardOf(id);
         return (
@@ -2741,6 +2754,9 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             {soulList.map((id, i) => (
               <div key={i} className="flex flex-col items-center gap-1">
                 {mini(id, i, () => {}, "ชี้เพื่อดูรายละเอียด")}
+                {lockedIdx.has(i) ? (
+                  <div className="text-[10px] text-fuchsia-300 text-center leading-tight max-w-[96px]" title="ผสานด้วย LGND-Crossnize — ถอดออกไม่ได้ จะลงสุสานพร้อมเจ้าของโซลเมื่อออกจากสนาม">🔗 LGND-Crossnize<br />ถอดไม่ได้</div>
+                ) : (
                 <div className="flex flex-wrap justify-center gap-0.5 max-w-[96px]">
                   <button className={moveBtn} onClick={() => doAction(s => removeSoulAny(s, side, tUid, i, "hand"))}>มือ</button>
                   <button className={moveBtn} onClick={() => doAction(s => removeSoulAny(s, side, tUid, i, "dropZone"))}>สุสาน</button>
@@ -2748,6 +2764,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                   <button className={moveBtn} onClick={() => doAction(s => removeSoulAny(s, side, tUid, i, "deckTop"))}>บนเด็ค</button>
                   <button className={moveBtn} onClick={() => doAction(s => removeSoulAny(s, side, tUid, i, "deckBottom"))}>ใต้เด็ค</button>
                 </div>
+                )}
               </div>
             ))}
           </div>

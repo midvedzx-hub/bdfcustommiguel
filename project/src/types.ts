@@ -59,6 +59,7 @@ export type AutoEffectType =
   | "destroyOpponentSet"      // ทำลายการ์ด Set ของศัตรู N ใบ (ลงสุสาน ผลต่อเนื่องหยุด)
   | "chooseRemoveSoul"        // เลือกการ์ดของเรา 1 ใบ แล้วถอด Soul N ใบ (เลือกไม่ถอดได้) ถ้าถอดได้ค่อยทำเอฟเฟกต์ถัดไป
   | "lookTop"                 // ดูการ์ดบนสุดของกอง X ใบ แล้วเลือก: ขึ้นมือ / ลงดรอป / ใต้สุดของกอง
+  | "lgndCrossnize"           // LGND-Crossnize: นำการ์ดนี้จากมือเข้าเป็น Soul ของมอนสเตอร์/ไอเทมบนสนาม (ถอดไม่ได้) → เจ้าของโซลได้ Power/Critical ของการ์ดนี้ และใช้ความสามารถทั้งหมดได้
   | "move"                    // Move: ย้ายมอนสเตอร์ไปช่องอื่นได้ (1 ครั้ง/เทิร์น ใน Main Phase)
   | "counterattack"           // ถูกโจมตีแล้วตอบโต้: ถ้า Power ≥ Defense ผู้โจมตี ผู้โจมตีจะถูกทำลาย
   | "addSoul"                 // นำการ์ดบนเด็ค N ใบเข้าโซลของการ์ดนี้
@@ -148,6 +149,7 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "destroyOpponentSet", label: "ทำลายการ์ด Set ของศัตรู", hint: "จำนวนใบ" },
   { value: "chooseRemoveSoul", label: "ถอด Soul ของการ์ดที่เลือก 1 ใบ (ถ้าถอดได้ ทำเอฟเฟกต์ถัดไป)", hint: "ถอดกี่ใบ" },
   { value: "lookTop", label: "ดูการ์ดบนสุดของกอง X ใบ (แล้วเลือกได้)", hint: "ดูกี่ใบ" },
+  { value: "lgndCrossnize", label: "LGND-Crossnize (ผสานเข้าโซลของมอนสเตอร์บนสนาม)", hint: "ใส่ 1" },
   { value: "move", label: "Move (ย้ายช่องได้)", hint: "ใส่ 1" },
   { value: "counterattack", label: "Counterattack (ตอบโต้ผู้โจมตี)", hint: "ใส่ 1" },
   { value: "addSoul", label: "เพิ่ม Soul (เด็ค→โซลการ์ดนี้)", hint: "จำนวนใบ" },
@@ -452,6 +454,7 @@ export interface FieldCard {
   tempSrc?: StatSrc[];     // ที่มาของบัฟชั่วคราวจนจบเทิร์น
   auraSize?: number;       // Size ที่เปลี่ยนจากสกิลถาวรแบบมีเงื่อนไข (คำนวณใหม่ทุก action)
   tempSize?: number;       // Size ที่เปลี่ยนชั่วคราวจนจบเทิร์น (จากสกิลแบบมีเงื่อนไขที่ทำงานตอนลงสนาม/โจมตี ฯลฯ)
+  crossnized?: string[];   // LGND-Crossnize: cardId ของการ์ดที่ผสานอยู่ใน soul (ถอดออกไม่ได้ · ได้ Power/Critical และความสามารถของมัน)
   manualSize?: number;     // Sandbox: ปรับ Size ด้วยมือ (บวก/ลบจาก Size ของการ์ด) คงอยู่ตราบที่การ์ดอยู่บนสนาม
   nullified?: boolean; // ถูก Nullify: ความสามารถหลัก (Soulguard ฯลฯ) ไม่ทำงานจนจบเทิร์น
 }

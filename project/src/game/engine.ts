@@ -323,12 +323,34 @@ function offerLeaveSoul(g: GameState, side: Side, ids: string[], from: "hand" | 
     log(g, `${c!.name} ออกจาก Soul — คอลลงสนามได้ (กดปุ่ม “คอลจาก Soul”)`);
   });
 }
+// ---- LGND-Crossnize: การ์ดที่ผสานเข้า Soul แล้วถอดออกไม่ได้ (fc.crossnized = รายการ cardId ที่ล็อกอยู่ใน fc.soul) ----
+// จำนวน Soul ที่ "ถอดได้" (ไม่นับใบที่ผสานไว้)
+export function removableSoulCount(fc: FieldCard): number {
+  return Math.max(0, fc.soul.length - (fc.crossnized?.length ?? 0));
+}
+// ดัชนีของ Soul ในโซลที่ถูกล็อก (ผสานแล้ว) — ใช้ใน UI/Sandbox
+export function crossnizedSoulIndexes(fc: FieldCard): Set<number> {
+  const left: Record<string, number> = {};
+  (fc.crossnized ?? []).forEach(id => { left[id] = (left[id] ?? 0) + 1; });
+  const out = new Set<number>();
+  for (let i = fc.soul.length - 1; i >= 0; i--) {
+    const id = fc.soul[i];
+    if ((left[id] ?? 0) > 0) { left[id]--; out.add(i); }
+  }
+  return out;
+}
+// ดึง Soul ใบบนสุดที่ถอดได้ออกมา (ข้ามใบที่ผสานไว้) — ไม่มี = undefined
+function popRemovableSoul(fc: FieldCard): string | undefined {
+  const locked = crossnizedSoulIndexes(fc);
+  for (let i = fc.soul.length - 1; i >= 0; i--) if (!locked.has(i)) return fc.soul.splice(i, 1)[0];
+  return undefined;
+}
 function mRemoveSoul(g: GameState, side: Side, fc: FieldCard, n: number): number {
   const p = g[side];
   let moved = 0;
   const leftIds: string[] = [];
-  for (let i = 0; i < n && fc.soul.length > 0; i++) {
-    const id = fc.soul.pop()!;
+  for (let i = 0; i < n && removableSoulCount(fc) > 0; i++) {
+    const id = popRemovableSoul(fc)!;
     p.dropZone.push(id);
     leftIds.push(id);
     moved++;
@@ -351,9 +373,9 @@ function trySoulguard(g: GameState, side: Side, m: FieldCard, card: Card | undef
   if (!card || keywordValue(card, "soulguard") <= 0) return false;
   if (!hasKeywordActive(m, card, "soulguard")) { log(g, `${card.name} ถูก Nullify — Soulguard ไม่ทำงาน`); return false; }
   if (g[side].soulguardOff) { log(g, `${nameOf(side)} ปิด Soulguard ไว้ — ${card.name} ไม่ใช้ Soulguard`); return false; }
-  if (m.soul.length < 1) return false;
+  if (removableSoulCount(m) < 1) return false; // Soul ที่ผสาน (LGND-Crossnize) ใช้เป็นค่า Soulguard ไม่ได้
   log(g, `${card.name} ใช้ Soulguard! ถอด Soul 1 ใบ กัน${why}ออกจากสนาม (เหลือ Soul ${m.soul.length - 1})`);
-  fx(g, { k: "guard", side, uid: m.uid, pos: m.position, left: m.soul.length - 1 });
+  fx(g, { k: "guard", side, uid: m.uid, pos: m.position, left: removableSoulCount(m) - 1 });
   mRemoveSoul(g, side, m, 1);
   return true;
 }
@@ -788,10 +810,10 @@ function runSkills(
             break;
           }
           const fc = ctx?.fc;
-          if (!fc || fc.soul.length === 0) { log(g, `${card.name}: ไม่มี Soul ให้ถอดขึ้นมือ`); break; }
+          if (!fc || removableSoulCount(fc) === 0) { log(g, `${card.name}: ไม่มี Soul ให้ถอดขึ้นมือ`); break; }
           let moved = 0;
           const handIds: string[] = [];
-          for (let i = 0; i < n && fc.soul.length > 0; i++) { const id = fc.soul.pop()!; g[side].hand.push(id); handIds.push(id); moved++; }
+          for (let i = 0; i < n && removableSoulCount(fc) > 0; i++) { const id = popRemovableSoul(fc)!; g[side].hand.push(id); handIds.push(id); moved++; }
           offerLeaveSoul(g, side, handIds, "hand");
           log(g, `${card.name} ถอด Soul ${moved} ใบขึ้นมือ`);
           fx(g, { k: "soulOut", side, uid: fc.uid, pos: posOf(g, side, fc), n: moved });
@@ -845,11 +867,11 @@ function runSkills(
           if (!fc) {
             // ใช้จากเวท/ไม่มีการ์ดเป้าหมาย: เลือกการ์ดของเราที่มี Soul มากที่สุด (ที่มีพอ)
             const cands = [...g[side].monsters, ...(g[side].item ? [g[side].item] : [])]
-              .filter(m => m.soul.length >= n)
-              .sort((a, b) => b.soul.length - a.soul.length);
+              .filter(m => removableSoulCount(m) >= n)
+              .sort((a, b) => removableSoulCount(b) - removableSoulCount(a));
             fc = cands[0];
           }
-          if (!fc || fc.soul.length < n) { abort = true; log(g, `${card.name}: Soul ไม่พอ เอฟเฟกต์ที่เหลือไม่ทำงาน`); break; }
+          if (!fc || removableSoulCount(fc) < n) { abort = true; log(g, `${card.name}: Soul ไม่พอ เอฟเฟกต์ที่เหลือไม่ทำงาน`); break; }
           mRemoveSoul(g, side, fc, n);
           ctx.fc = fc; // เอฟเฟกต์ถัดไป (บัฟ Attack/Defense) จะใช้กับการ์ดใบที่ถูกถอด Soul
           break;
@@ -954,7 +976,7 @@ function runSkills(
           return;
         }
         case "chooseRemoveSoul": {
-          const cands = [...g[side].monsters, ...(g[side].item ? [g[side].item] : [])].filter(m => m.soul.length >= Math.max(1, n));
+          const cands = [...g[side].monsters, ...(g[side].item ? [g[side].item] : [])].filter(m => removableSoulCount(m) >= Math.max(1, n));
           if (cands.length === 0) { abort = true; log(g, `${card.name}: ไม่มีการ์ดที่มี Soul พอให้ถอด เอฟเฟกต์ที่เหลือไม่ทำงาน`); break; }
           const restOfSkill = skill.effects.slice(ei + 1);
           const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
@@ -1567,6 +1589,32 @@ export function callMonster(state: GameState, side: Side, handIndex: number, pos
   return { state: g, ok: true, msg: `${card.name} ลงสนามสำเร็จ` };
 }
 
+// LGND-Crossnize: นำการ์ดที่มีคีย์เวิร์ดนี้จากมือเข้าเป็น Soul ของมอนสเตอร์/ไอเทมบนสนาม (Main Phase, ไม่เสีย Call Cost)
+// ผล: เจ้าของโซลได้ Power/Critical ตามการ์ดนั้น และใช้ความสามารถทั้งหมดของมันได้ · Soul ใบนี้ถอดไม่ได้ · ถ้าเจ้าของโซลออกจากสนามการ์ดทั้งคู่ลงสุสาน
+export function lgndCrossnizeTargets(state: GameState, side: Side): FieldCard[] {
+  const p = state[side];
+  return [...p.monsters, ...(p.item ? [p.item] : [])];
+}
+export function lgndCrossnize(state: GameState, side: Side, handIndex: number, targetUid: string, opts?: { free?: boolean }): Result {
+  const cardId = state[side].hand[handIndex];
+  const card = cardId ? getCard(cardId) : undefined;
+  if (!card) return { state, ok: false, msg: "ไม่พบการ์ดใบนี้ในมือ" };
+  if (!hasKeyword(card, "lgndCrossnize")) return { state, ok: false, msg: `${card.name} ไม่มี LGND-Crossnize` };
+  const err = guardTurn(state, side, "main", !!opts?.free);
+  if (err) return { state, ok: false, msg: err };
+  const g = structuredClone(state);
+  const p = g[side];
+  const host = findFc(p, targetUid);
+  if (!host) return { state, ok: false, msg: "ไม่พบการ์ดเป้าหมายบนสนาม" };
+  p.hand.splice(handIndex, 1);
+  host.soul.push(cardId);
+  host.crossnized = [...(host.crossnized ?? []), cardId];
+  log(g, `🔗 ${nameOf(side)} LGND-Crossnize! นำ ${card.name} เข้าเป็น Soul ของ ${cardOfFc(host)?.name ?? "การ์ด"} — ได้ Power +${card.power} / Critical +${card.critical} และใช้ความสามารถของมันได้ (ถอด Soul ใบนี้ไม่ได้)`);
+  fx(g, { k: "soulIn", side, uid: host.uid, pos: posOf(g, side, host), n: 1 });
+  recalcAuras(g);
+  return { state: g, ok: true, msg: `LGND-Crossnize ${card.name}` };
+}
+
 // Impact Call (มอนสเตอร์ไม้ตาย): ทำได้เฉพาะ Final Phase เทิร์นละ 1 ใบ ตามกติกาการลงมอนสเตอร์ทุกอย่าง (Call Cost / Size / ช่อง)
 // และนับเป็นการร่าย Impact ด้วย — ฝั่งตรงข้ามใช้ Counter ตอบโต้ได้ ถ้าถูกยกเลิกการ์ดจะลงสุสาน (ค่าใช้จ่ายที่จ่ายไปแล้วไม่คืน)
 export function impactCall(state: GameState, side: Side, handIndex: number, position: number, opts?: { ignoreSize?: boolean; free?: boolean; soulN?: number }): Result {
@@ -1699,6 +1747,14 @@ function recalcAurasCore(g: GameState) {
         seen.add(id); // การ์ดชื่อ/ใบเดียวกันหลายใบใน Soul นับครั้งเดียว กันสกิลทำงานซ้ำ
         (sc.autoSkills ?? []).forEach(sk => { if (!isGrant(sk)) granted.push({ ...sk, grantedBy: sc.name }); });
       });
+      // LGND-Crossnize: ใช้ความสามารถทั้งหมดของการ์ดที่ผสานอยู่ได้ (ยกเว้นตัวคีย์เวิร์ดผสานเอง)
+      (fc.crossnized ?? []).forEach(id => {
+        const sc = getCard(id);
+        (sc?.autoSkills ?? []).forEach(sk => {
+          if (sk.effects.some(e => e.type === "lgndCrossnize" || e.type === "soulGrant")) return;
+          granted.push({ ...sk, grantedBy: `${sc!.name} (LGND-Crossnize)` });
+        });
+      });
       fc.grantedSkills = granted.length > 0 ? granted : undefined;
     });
     let pw = 0, df = 0, cr = 0, pps = 0, cps = 0;
@@ -1717,6 +1773,18 @@ function recalcAurasCore(g: GameState) {
           noteAura(fc, "power", sp.pps * fc.soul.length, `Set: ${sp.name} · ${sp.pps} ต่อโซล ${fc.soul.length} ใบ`);
           noteAura(fc, "critical", sp.cps * fc.soul.length, `Set: ${sp.name} · ${sp.cps} ต่อโซล ${fc.soul.length} ใบ`);
         }
+      });
+    });
+
+    // LGND-Crossnize: ได้ Power และ Critical ตามการ์ดที่ผสานอยู่ในโซล
+    fieldCardsOf(p).forEach(fc => {
+      (fc.crossnized ?? []).forEach(id => {
+        const sc = getCard(id);
+        if (!sc) return;
+        fc.auraPower = (fc.auraPower ?? 0) + sc.power;
+        fc.auraCritical = (fc.auraCritical ?? 0) + sc.critical;
+        noteAura(fc, "power", sc.power, `LGND-Crossnize: ${sc.name}`);
+        noteAura(fc, "critical", sc.critical, `LGND-Crossnize: ${sc.name}`);
       });
     });
 
@@ -2151,6 +2219,7 @@ export function transformCard(state: GameState, side: Side, src: TransformSource
   } else if (old) {
     p.monsters = p.monsters.filter(m => m.uid !== old!.uid);
     item.soul = old.soul;
+    item.crossnized = old.crossnized;
     item.state = old.state;
     item.attacks = old.attacks;
   }
@@ -2519,7 +2588,7 @@ function setActAffordable(p: PlayerState, c: Card, timing: CounterTiming | null)
     need = Math.max(need, n);
   });
   if (need === 0) return true;
-  return [...p.monsters, ...(p.item ? [p.item] : [])].some(m => m.soul.length >= need);
+  return [...p.monsters, ...(p.item ? [p.item] : [])].some(m => removableSoulCount(m) >= need);
 }
 function setActOptions(state: GameState, side: Side, timing: CounterTiming | null, anytime: boolean): CounterOption[] {
   const p = state[side];
@@ -3350,6 +3419,7 @@ export function sandboxRemoveSoul(state: GameState, side: Side, uidStr: string, 
   const p = g[side];
   const fc = findFc(p, uidStr);
   if (!fc) return state;
+  if (crossnizedSoulIndexes(fc).has(soulIndex)) return state; // LGND-Crossnize: ถอดออกไม่ได้
   const cardId = fc.soul.splice(soulIndex, 1)[0];
   if (!cardId) return state;
   if (to === "hand") p.hand.push(cardId);
