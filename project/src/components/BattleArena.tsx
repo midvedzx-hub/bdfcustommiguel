@@ -2047,7 +2047,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                   <span className="text-[11px] text-sky-300">{zoneLabel(o)}</span>
                   {counterSkillLabel(c, o) && <span className="text-[11px] text-slate-200 max-w-[180px] text-center leading-snug bg-slate-800 rounded px-2 py-1">{counterSkillLabel(c, o)}</span>}
                   <button onClick={() => doFreeCounter(o)} className="px-3 py-1 bg-sky-600 hover:bg-sky-500 rounded-lg text-xs font-bold">{callSelfEffect(c) && o.zone === "hand" ? "คอลลงสนามด้วย Counter" : "ใช้ Counter"}{o.zone === "hand" ? ` (${callSelfEffect(c) && !callSelfEffect(c)!.payCallCost ? "ไม่จ่าย Cost" : `Cost ${callCostLabel(effCostCard(game, mySide, c))}`})` : ""}</button>
-                  {counterExtraCostLabel(c, o, null) && <span className="text-[11px] text-amber-300">เพิ่ม: {counterExtraCostLabel(c, o, null)}</span>}
+                  {counterExtraCostLabel(c, o, null) && <span className="text-[11px] text-amber-300">ต้องจ่าย: {counterExtraCostLabel(c, o, null)}</span>}
                 </div>
               );
             })}
@@ -2111,7 +2111,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                   <span className="text-[11px] text-sky-300">{zoneLabel(o)}</span>
                   {counterSkillLabel(c, o) && <span className="text-[11px] text-slate-200 max-w-[180px] text-center leading-snug bg-slate-800 rounded px-2 py-1">{counterSkillLabel(c, o)}</span>}
                   <button onClick={() => doCounter(o)} className="px-3 py-1 bg-sky-600 hover:bg-sky-500 rounded-lg text-xs font-bold">ใช้ Counter{o.zone === "hand" ? ` (Cost ${callCostLabel(c)})` : ""}</button>
-                  {counterExtraCostLabel(c, o, b ? "attack" : "cast") && <span className="text-[11px] text-amber-300">เพิ่ม: {counterExtraCostLabel(c, o, b ? "attack" : "cast")}</span>}
+                  {counterExtraCostLabel(c, o, b ? "attack" : "cast") && <span className="text-[11px] text-amber-300">ต้องจ่าย: {counterExtraCostLabel(c, o, b ? "attack" : "cast")}</span>}
                 </div>
               );
             })}
