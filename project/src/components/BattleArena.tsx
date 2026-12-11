@@ -16,7 +16,7 @@ import { keywordValue,
   passCounter, maxAttacks, hasKeyword, changeLife, addGauge, addLog, POSITION_NAMES,
   sandboxMoveCard, sandboxPlace, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
   sandboxAdjustStat, sandboxAdjustSize, sandboxAdjustHandStat, reconcileHandMods, lgndCrossnize, lgndCrossnizeTargets, crossnizedSoulIndexes, removableSoulCount, handModOf, handStatsOf, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
-  maskForSpectator, collectPublicCardIds,
+  maskForSpectator, collectPublicCardIds, handBuffOf, type SandboxPlaceTo,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
 } from "@/game/engine";
@@ -1596,6 +1596,10 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           const sel = handSel === i;
           const handMod = card.type === "Monster" || card.type === "Item" ? handModOf(p, i) : null; // Sandbox: ค่าที่ปรับเองบนมือ
           const handSt = handMod ? handStatsOf(card, handMod) : null;
+          // บัฟจากการ์ดบนสนาม (handBuff) รวมกับค่าที่ปรับเองใน Sandbox
+          const hbRaw = card.type === "Monster" || card.type === "Item" ? handBuffOf(game, mySide, card) : null;
+          const hb = hbRaw && (hbRaw.power || hbRaw.critical || hbRaw.defense || hbRaw.size) ? hbRaw : null;
+          const effSt = handSt || hb ? { power: (handSt?.power ?? card.power) + (hb?.power ?? 0), defense: (handSt?.defense ?? card.defense) + (hb?.defense ?? 0), critical: (handSt?.critical ?? card.critical) + (hb?.critical ?? 0), size: Math.max(0, (handSt?.size ?? card.size) + (hb?.size ?? 0)) } : null;
           const play = !game.winner && !chargePick ? playOf(game, mySide, i) : { ok: false, reason: "" };
           const isCounterNow = freeOpts.some(o => o.zone === "hand" && o.index === i);
           const turnActive = isMyTurn && (game.phase === "main" || game.phase === "final") && !busy;
@@ -1612,10 +1616,11 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                   {play.ok ? "✓ เล่นการ์ดใบนี้ได้ตอนนี้" : isCounterNow && !hint ? "⚡ ใช้เป็น Counter ได้ตอนนี้" : `✗ ${hint}${isCounterNow ? " (แต่ใช้เป็น Counter ได้)" : ""}`}
                 </div>
               )}
+              {hb && <span className="pointer-events-none absolute -top-2 -right-1 z-20 rounded-full bg-emerald-600 border border-emerald-200 text-white font-bold px-1.5 shadow" style={{ fontSize: "10px" }} title={`ได้รับบัฟจาก ${hb.sources.join(", ")}`}>▲ บัฟ</span>}
               <CardView
                 card={card} flag={flag} width={hw} hideText
-                stats={handMod ? { power: handSt!.power, defense: handSt!.defense, critical: handSt!.critical } : undefined}
-                sizeValue={handMod ? handSt!.size : undefined}
+                stats={effSt ? { power: effSt.power, defense: effSt.defense, critical: effSt.critical } : undefined}
+                sizeValue={effSt ? effSt.size : undefined}
                 draggable={canPlayNow || (isMyTurn && game.phase === "final") || freeOpts.some(o => o.zone === "hand" && o.index === i)}
                 onDragStart={() => { dragRef.current = { kind: "hand", index: i }; setHandSel(i); }}
                 onDragEnd={() => { dragRef.current = null; }}

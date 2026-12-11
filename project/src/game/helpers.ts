@@ -103,6 +103,13 @@ export function effectText(e: AutoEffect): string {
       const need = (e.condText ?? "").trim();
       return `นำการ์ดใบนี้เข้า Soul ของการ์ดอื่นบนสนามของเรา${need ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${need}”` : ""}`;
     }
+    case "handBuff": {
+      const amt = condBuffAmounts(e);
+      const gain = [amt.power ? `Power ${amt.power > 0 ? "+" : ""}${amt.power}` : "", amt.critical ? `Critical ${amt.critical > 0 ? "+" : ""}${amt.critical}` : "", amt.defense ? `Defense ${amt.defense > 0 ? "+" : ""}${amt.defense}` : "", amt.size ? `Size ${amt.size > 0 ? "+" : ""}${amt.size}` : ""].filter(Boolean).join(" ") || "บัฟ";
+      const need = (e.condText ?? "").trim();
+      const who = need ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${need}”` : "ทุกใบ";
+      return `การ์ดบนมือของเรา${who} ได้รับ ${gain}${e.handOnly ? " (เฉพาะตอนอยู่บนมือ)" : " (คงอยู่หลังลงสนามตราบที่การ์ดนี้ยังอยู่บนสนาม)"}`;
+    }
     case "soulGrant": {
       const tn = (e.targetName ?? "").trim();
       return `ถ้าการ์ดใบนี้อยู่ใน Soul ของการ์ด${tn ? `ที่ชื่อหรือคุณสมบัติ “${tn}”` : "ใบใดก็ได้"} การ์ดนั้นจะได้รับความสามารถทั้งหมดของการ์ดใบนี้`;

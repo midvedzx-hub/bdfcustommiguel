@@ -19,6 +19,33 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           {KEYWORD_DEFS.filter(k => !k.engine).map(k => <option key={k.id} value={k.id}>{k.id}</option>)}
         </select>
       )}
+      {eff.type === "handBuff" && (() => {
+        const amt = condBuffAmounts(eff);
+        const setAmt = (k: "bPower" | "bCritical" | "bDefense" | "bSize", v: number) => onChange({ ...eff, bPower: amt.power, bCritical: amt.critical, bDefense: amt.defense, bSize: amt.size, [k]: v });
+        const numIn = (label: string, k: "bPower" | "bCritical" | "bDefense" | "bSize", val: number, w: string) => (
+          <label className="flex items-center gap-1">{label}
+            <input type="number" value={val} onChange={e => setAmt(k, parseInt(e.target.value) || 0)} className={`${num} !py-0.5 text-xs ${w}`} />
+          </label>
+        );
+        return (
+          <div className="basis-full flex flex-wrap items-center gap-2 text-xs text-slate-300 pl-1">
+            <span>การ์ดบนมือของเราได้รับ:</span>
+            {numIn("Power", "bPower", amt.power, "w-20")}
+            {numIn("Critical", "bCritical", amt.critical, "w-14")}
+            {numIn("Defense", "bDefense", amt.defense, "w-20")}
+            {numIn("Size (ลบ = ลด)", "bSize", amt.size, "w-14")}
+            <span className="basis-full" />
+            <span>เฉพาะการ์ดที่</span>
+            <select value={eff.condMatch ?? "attr"} onChange={e => onChange({ ...eff, condMatch: e.target.value as "attr" | "name" })} className={`${sel} !py-0.5 text-xs`}>
+              <option value="attr">มีคุณสมบัติ</option>
+              <option value="name">ชื่อ</option>
+            </select>
+            <input value={eff.condText ?? ""} onChange={e => onChange({ ...eff, condText: e.target.value })} placeholder="เช่น Magia (ว่าง = ทุกใบในมือ)" className={`${num} !py-0.5 text-xs w-56`} />
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!eff.handOnly} onChange={e => onChange({ ...eff, handOnly: e.target.checked })} /> เฉพาะตอนอยู่บนมือ (ไม่คงบัฟหลังลงสนาม)</label>
+            <p className="basis-full text-slate-500">ใช้กับสกิลแบบ “ถาวร” · มีผลตราบที่การ์ดนี้อยู่บนสนาม (หรือเป็น Set ที่เปิดอยู่) · การ์ดบนมือจะแสดงค่าที่บัฟแล้ว และ Size ที่ลดนับตอนเช็กลงสนาม · ถ้าไม่ติ๊ก “เฉพาะตอนอยู่บนมือ” การ์ดที่ตรงเงื่อนไขบนสนามก็ได้บัฟต่อ (ไม่นับการ์ดใบนี้เอง) · บัฟหายทันทีเมื่อการ์ดนี้ออกจากสนาม</p>
+          </div>
+        );
+      })()}
       {eff.type === "selfToSoul" && (
         <div className="basis-full flex flex-wrap items-center gap-2 text-xs text-slate-300 pl-1">
           <span>นำการ์ดใบนี้เข้า Soul ของการ์ดอื่นบนสนามของเราที่</span>
@@ -49,7 +76,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           <label className="flex items-center gap-1 text-xs text-slate-300"><input type="checkbox" checked={!!eff.shuffleAfter} onChange={e => onChange({ ...eff, shuffleAfter: e.target.checked || undefined })} /> สับเด็คหลังใส่</label>
         </>
       )}
-      {eff.type !== "condBuff" && eff.type !== "selfToSoul" && eff.type !== "soulGrant" && eff.type !== "soulCond" && eff.type !== "destroyWeaker" && eff.type !== "callSelf" && eff.type !== "nullifyProofSelf" && eff.type !== "shuffleDeck" && !(eff.type === "dropToDeckBottom" && eff.allCards) && <input type="number" min={1} title={EFFECT_LABELS.find(x => x.value === eff.type)?.hint} value={eff.value} onChange={e => onChange({ ...eff, value: parseInt(e.target.value) || 1 })} className={`${num} w-16`} />}
+      {eff.type !== "condBuff" && eff.type !== "handBuff" && eff.type !== "selfToSoul" && eff.type !== "soulGrant" && eff.type !== "soulCond" && eff.type !== "destroyWeaker" && eff.type !== "callSelf" && eff.type !== "nullifyProofSelf" && eff.type !== "shuffleDeck" && !(eff.type === "dropToDeckBottom" && eff.allCards) && <input type="number" min={1} title={EFFECT_LABELS.find(x => x.value === eff.type)?.hint} value={eff.value} onChange={e => onChange({ ...eff, value: parseInt(e.target.value) || 1 })} className={`${num} w-16`} />}
       <button onClick={onRemove} className="p-1 bg-red-900 hover:bg-red-800 rounded-lg"><Trash2 size={12} /></button>
       {(eff.type === "nullifyOpponentMonster" || eff.type === "restOpponent") && (
         <label className="basis-full flex items-center gap-1.5 text-xs text-slate-300 pl-1 cursor-pointer">

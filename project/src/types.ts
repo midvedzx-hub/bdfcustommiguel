@@ -85,6 +85,7 @@ export type AutoEffectType =
   | "callCostAura"            // ถาวร: ขณะการ์ดนี้อยู่ในสนามของเรา Call Cost ของการ์ดอื่น (ในมือ) ที่มีชื่อ/คุณสมบัติตามกำหนด ลดลง value หน่วย (ไม่ต่ำกว่า 0)
   | "callCostReduce"          // ถาวร: ถ้ามีการ์ดชื่อ ... หรือการ์ดที่มีคุณสมบัติ ... อยู่ในสนาม → Call Cost ของการ์ดใบนี้ลดลง value หน่วย (ไม่ต่ำกว่า 0)
   | "callSelf"                // (Counter จากมือ) คอลมอนสเตอร์ใบนี้จากมือลงช่องที่เลือก (จ่าย / ไม่จ่าย Call Cost ตามที่ตั้ง)
+  | "handBuff"                // ถาวร: ถ้าการ์ดนี้อยู่บนสนาม การ์ดบนมือของเราที่ตรงเงื่อนไขได้รับบัฟ Power/Critical/Defense/Size (ตอนคอลก็ได้ Size ที่ลดแล้ว และคงบัฟบนสนามตราบที่การ์ดนี้ยังอยู่)
   | "condBuff";                // ถาวร: ถ้าในสนามมีการ์ดที่มีคุณสมบัติ/ชื่อที่กำหนด → การ์ดนี้ (หรือการ์ดที่ชื่อ ...) ได้ Power/Critical/Defense เพิ่ม และ/หรือได้คีย์เวิร์ด (grantKw)
 
 export const TRIGGER_LABELS: { value: AutoTrigger; label: string }[] = [
@@ -170,6 +171,7 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "namedToHand", label: "นำการ์ดที่กำหนด (ตามชื่อ) จากสุสาน/เด็คขึ้นมือ", hint: "จำนวนใบ" },
   { value: "selfToSoul", label: "นำการ์ดใบนี้เข้า Soul ของการ์ดอื่นที่มีคุณสมบัติ…", hint: "ไม่ต้องใส่ค่า" },
   { value: "chooseAddSoul", label: "เลือกการ์ดบนสนาม → นำการ์ดจากมือ/สุสาน/บนกองเข้า Soul", hint: "จำนวนใบที่นำเข้า" },
+  { value: "handBuff", label: "บัฟการ์ดบนมือ (ถ้าการ์ดนี้อยู่บนสนาม)", hint: "ตั้งค่าที่เพิ่มในช่องด้านล่าง" },
   { value: "condBuff", label: "บัฟถาวรแบบมีเงื่อนไข (ถ้าบนสนามมีการ์ด…)", hint: "ค่าที่เพิ่ม เช่น 1 หรือ 5000" },
 ];
 
@@ -200,6 +202,7 @@ export interface AutoEffect {
   soulSrc?: "drop" | "deck" | "hand" | "handDrop";
   reqZones?: ("field" | "hand" | "drop")[];        // requireOnField: ตรวจการ์ดที่กำหนดใน โซนไหนบ้าง (ไม่ใส่ = สนามอย่างเดียว) — เจอในโซนใดโซนหนึ่งก็ถือว่ามี
   fromZone?: "drop" | "deck" | "dropDeck";          // namedToHand: เอาการ์ดจากสุสาน / กองเด็ค / ทั้งสองที่ (สุสานก่อน)               // chooseAddSoul: นำการ์ดจากสุสาน (drop) หรือบนกองเด็ค (deck)
+  handOnly?: boolean;                      // handBuff: บัฟเฉพาะตอนอยู่บนมือ (ไม่คงบัฟหลังลงสนาม)
   includeSelf?: boolean;                   // เมื่อระบุ targetName: ให้การ์ดใบนี้ได้รับบัฟด้วย
   condMatch?: "attr" | "name";             // ตรวจจาก "คุณสมบัติ" (attribute) หรือ "ชื่อ" ของการ์ดบนสนาม
   condText?: string;                       // ข้อความที่ต้องมี (ไม่สนตัวพิมพ์) ว่าง = ไม่มีเงื่อนไข ได้บัฟเสมอ

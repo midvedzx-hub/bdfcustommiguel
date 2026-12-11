@@ -1510,7 +1510,7 @@ function checkCall(g: GameState, side: Side, card: Card, position: number, ignor
 
   // Size 0 วางได้เสมอ ไม่นับรวมขีดจำกัด Size (การ์ดเงื่อนไขที่ออกจากสนามไม่นับ Size)
   const currentSize = totalMonsterSize(p) - p.monsters.filter(m => absorbUids.includes(m.uid)).reduce((sum, m) => sum + sizeOfFc(m), 0);
-  const callSize = Math.max(0, card.size + sizeModWhenCalled(g, side, card)); // สกิลลด Size ของตัวเอง (ถ้าเงื่อนไขครบ) นับตอนลงสนามด้วย
+  const callSize = Math.max(0, card.size + sizeModWhenCalled(g, side, card) + handBuffOf(g, side, card).size); // สกิลลด Size ของตัวเอง (ถ้าเงื่อนไขครบ) นับตอนลงสนามด้วย
   if (!ignoreSize && callSize > 0 && currentSize + callSize > g.rules.maxSize)
     return `Size เกิน: ในสนามมี Size รวม ${currentSize} + ${card.name} (Size ${callSize}) = ${currentSize + callSize} เกินขีดจำกัด ${g.rules.maxSize}`;
 
@@ -1815,6 +1815,30 @@ function recalcAurasCore(g: GameState) {
     });
     activeSetCards(p).forEach(c => runCond(c, null));
 
+    // handBuff (ไม่ติ๊ก "เฉพาะตอนอยู่บนมือ"): การ์ดที่ลงสนามแล้วและตรงเงื่อนไขได้บัฟต่อ ตราบที่การ์ดต้นทางยังอยู่บนสนาม (ไม่นับการ์ดต้นทางเอง)
+    const runHandKeep = (c: Card, self: FieldCard | null) => {
+      (c.autoSkills ?? []).forEach(sk => {
+        if (sk.trigger !== "continuous" || !skillWorks(self, sk)) return;
+        sk.effects.forEach(e => {
+          if (e.type !== "handBuff" || e.handOnly) return;
+          const a = condBuffAmounts(e);
+          const src = `${sk.grantedBy ? `${sk.grantedBy} (ผ่านโซล)` : c.name} · บัฟการ์ดบนมือ`;
+          fieldCardsOf(p).forEach(t => {
+            if (self && t.uid === self.uid) return;
+            const tc = getCard(t.cardId);
+            if (!tc || !handBuffMatches(tc, e)) return;
+            noteAura(t, "power", a.power, src); noteAura(t, "critical", a.critical, src); noteAura(t, "defense", a.defense, src); noteAura(t, "size", a.size, src);
+            t.auraPower = (t.auraPower ?? 0) + a.power;
+            t.auraCritical = (t.auraCritical ?? 0) + a.critical;
+            t.auraDefense = (t.auraDefense ?? 0) + a.defense;
+            t.auraSize = (t.auraSize ?? 0) + a.size;
+          });
+        });
+      });
+    };
+    fieldCardsOf(p).forEach(fc => { const c = cardOfFc(fc); if (c) runHandKeep(c, fc); });
+    activeSetCards(p).forEach(c => runHandKeep(c, null));
+
     // soulCond: ถ้าโซลของการ์ดมีการ์ดที่กำหนดครบ X ใบ → ผู้ได้รับ (การ์ดนี้ หรือการ์ดอื่นของเราที่คุณสมบัติ/ชื่อตรง) ได้บัฟสถานะ (คูณตามจำนวนโซลได้) และ/หรือคีย์เวิร์ด
     // (คำนวณใหม่ทุกครั้ง จึงหายเมื่อโซลไม่ครบ) — ใช้ได้ทั้งกับการ์ดบนสนามและการ์ด Set ที่เปิดอยู่ (ใช้ Soul ใต้การ์ด Set)
     const runSoulCond = (c: Card, soul: string[], self: FieldCard | null) => {
@@ -1924,6 +1948,35 @@ function condBuffMet(g: GameState, side: Side, e: AutoEffect, self: FieldCard | 
 }
 
 // Size ที่เปลี่ยนให้การ์ดใบนี้ตอนจะลงสนาม (จากสกิลถาวรแบบมีเงื่อนไขที่ให้ตัวเอง และเงื่อนไขครบตอนนี้)
+// ---- handBuff: บัฟการ์ดบนมือ (ถ้าการ์ดต้นทางอยู่บนสนาม) ----
+function handBuffMatches(card: Card, e: AutoEffect): boolean {
+  if (card.type !== "Monster" && card.type !== "Item") return false; // บัฟสถานะมีความหมายกับมอนสเตอร์/ไอเทม
+  const need = (e.condText ?? "").trim().toLowerCase();
+  if (!need) return true;
+  return e.condMatch === "name" ? textHas(card.name, need) : textHas(card.attribute, need);
+}
+export type HandBuff = { power: number; critical: number; defense: number; size: number; sources: string[] };
+// บัฟที่การ์ดใบนี้ (ในมือ) ได้รับจากการ์ดบนสนามของ side — ใช้แสดงในมือ และคิด Size ตอนเช็กลงสนาม
+export function handBuffOf(g: GameState, side: Side, card: Card): HandBuff {
+  const out: HandBuff = { power: 0, critical: 0, defense: 0, size: 0, sources: [] };
+  const p = g[side];
+  const scan = (c: Card, self: FieldCard | null) => {
+    (c.autoSkills ?? []).forEach(sk => {
+      if (sk.trigger !== "continuous" || !skillWorks(self, sk)) return;
+      sk.effects.forEach(e => {
+        if (e.type !== "handBuff" || !handBuffMatches(card, e)) return;
+        const a = condBuffAmounts(e);
+        out.power += a.power; out.critical += a.critical; out.defense += a.defense; out.size += a.size;
+        const nm = sk.grantedBy ? `${sk.grantedBy} (ผ่านโซล)` : c.name;
+        if (!out.sources.includes(nm)) out.sources.push(nm);
+      });
+    });
+  };
+  fieldCardsOf(p).forEach(fc => { const c = cardOfFc(fc); if (c) scan(c, fc); });
+  activeSetCards(p).forEach(c => scan(c, null));
+  return out;
+}
+
 function sizeModWhenCalled(g: GameState, side: Side, card: Card): number {
   let mod = 0;
   (card.autoSkills ?? []).forEach(sk => {
