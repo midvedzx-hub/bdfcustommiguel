@@ -222,6 +222,17 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           <p className="basis-full text-slate-500">ทำงานทันทีโดยไม่ต้องเลือก (ถ้ามีหลายใบที่ชื่อตรง เอาใบที่ลงสุสานล่าสุด / ใบบนสุดของเด็คก่อน) · อยากให้ทำเฉพาะตอนมีการ์ดบางใบ ให้วาง “เงื่อนไข: ถ้ามีการ์ดที่กำหนด…” ไว้ก่อนเอฟเฟกต์นี้ · เวทที่กำลังร่ายไม่ถูกนับเป็นการ์ดในสุสานที่เก็บขึ้นมือได้</p>
         </div>
       )}
+      {eff.type === "requireAttacks" && (
+        <div className="basis-full flex flex-wrap items-center gap-2 text-xs text-slate-300 pl-1">
+          <span>ถ้า</span>
+          <select value={eff.attackBy ?? "opp"} onChange={e => onChange({ ...eff, attackBy: e.target.value as "opp" | "self" })} className={`${sel} !py-0.5 text-xs`}>
+            <option value="opp">คู่แข่ง</option>
+            <option value="self">เรา</option>
+          </select>
+          <span>โจมตีไปแล้ว (ช่องค่าด้านบน) ครั้งขึ้นไปในเทิร์นนี้</span>
+          <p className="basis-full text-slate-500">เป็นเงื่อนไขกั้น: วางไว้ก่อนเอฟเฟกต์ที่อยากให้ทำเมื่อครบจำนวนครั้ง ถ้ายังไม่ครบ เอฟเฟกต์ที่เหลือของสกิลนี้ไม่ทำงาน · นับรวมการโจมตีที่กำลังเกิดอยู่ (เช่น ใช้เป็น Counter ตอนศัตรูโจมตีครั้งที่ 2 = นับได้ 2) · นับเฉพาะเทิร์นที่ฝั่งนั้นเป็นเจ้าของเทิร์น (ถ้าเลือก “คู่แข่ง” แต่ตอนนี้เป็นเทิร์นเรา จะนับเป็น 0) · ใช้ร่วมกับเงื่อนไขอื่นได้ เช่น วาง “ถ้ามีการ์ด X ในสนาม” ต่อกันหลายตัว</p>
+        </div>
+      )}
       {eff.type === "requireOnField" && (
         <div className="basis-full flex flex-wrap items-center gap-2 text-xs text-slate-300 pl-1">
           <span>ต้องมีการ์ดชื่อ</span>

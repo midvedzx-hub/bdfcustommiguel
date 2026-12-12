@@ -82,6 +82,8 @@ export type AutoEffectType =
   | "namedToHand"             // นำการ์ดที่ชื่อตรง (refName) จากสุสาน / บนกองเด็ค ขึ้นมือ N ใบ (เช่น หลังร่าย)
   | "callFromZone"            // คอลมอนสเตอร์ (กรองตามคุณสมบัติ/ชื่อได้) จากสุสาน เด็ค และ/หรือมือ ลงสนาม — ผู้เล่นเลือกใบและช่อง (ไม่จ่าย Call Cost เว้นแต่ติ๊ก)
   | "dropCallFree"            // อยู่ในสุสาน: ตอนเริ่มเทิร์นของทุกฝ่าย (หรือเลือกเฉพาะเทิร์นเรา/ศัตรู) เลือก Call การ์ดนี้ลงสนามโดยไม่จ่าย Call Cost ได้
+  | "endOppPhase"             // จบเฟสปัจจุบันของคู่แข่ง (ใช้ได้เมื่อเป็นเทิร์นของคู่แข่ง เช่น ใช้เป็น Counter) Main → Attack · Attack → Final · Final → จบเทิร์น
+  | "requireAttacks"          // เงื่อนไข: ถ้าคู่แข่ง (หรือเรา) โจมตีไปแล้ว X ครั้งขึ้นไปในเทิร์นนี้ จึงทำเอฟเฟกต์ถัดไป (นับรวมการโจมตีที่กำลังเกิดอยู่)
   | "requireOnField"          // เงื่อนไข: ต้องมีการ์ดที่กำหนด (refName) อยู่ในสนามของเรา จึงทำเอฟเฟกต์ถัดไปของสกิลนี้ ถ้าไม่มีก็ข้าม
   | "selfToSoul"              // Counter Act ฯลฯ: นำการ์ดใบนี้ (บนสนาม) เข้า Soul ของการ์ดอื่นของเราที่มีคุณสมบัติ/ชื่อที่กำหนด
   | "chooseAddSoul"           // เลือกการ์ดบนสนามของเรา แล้วนำการ์ดจากสุสาน/บนกองเด็คเข้า Soul ของการ์ดที่เลือก (เช่น ตอนร่ายเวท)
@@ -185,6 +187,8 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "soulCond", label: "บัฟ/คีย์เวิร์ดตามโซล (ถ้าโซลมีการ์ด X ใบ…)", hint: "จำนวนการ์ดในโซลขั้นต่ำ (X)" },
   { value: "callFromZone", label: "คอลมอนสเตอร์จากสุสาน/เด็ค/มือลงสนาม (เลือกคุณสมบัติ/ชื่อได้)", hint: "จำนวนตัวที่คอลได้สูงสุด" },
   { value: "dropCallFree", label: "เมื่ออยู่ในสุสาน: ตอนเริ่มเทิร์น Call การ์ดนี้ได้โดยไม่จ่าย Call Cost", hint: "ใส่ 1 (เลือกเทิร์นด้านล่าง)" },
+  { value: "endOppPhase", label: "จบเฟสปัจจุบันของคู่แข่ง (เมื่อเป็นเทิร์นของคู่แข่ง)", hint: "ใส่ 1" },
+  { value: "requireAttacks", label: "เงื่อนไข: ถ้าคู่แข่ง/เราโจมตีไปแล้ว X ครั้งขึ้นไปในเทิร์นนี้ จึงทำเอฟเฟกต์ถัดไป", hint: "จำนวนครั้ง (X)" },
   { value: "requireOnField", label: "เงื่อนไข: ถ้ามีการ์ดที่กำหนด (ในสนาม/มือ/สุสาน) จึงทำเอฟเฟกต์ถัดไป", hint: "ไม่ต้องใส่ (ใส่ชื่อด้านล่าง)" },
   { value: "namedToHand", label: "นำการ์ดที่กำหนด (ตามชื่อ) จากสุสาน/เด็คขึ้นมือ", hint: "จำนวนใบ" },
   { value: "selfToSoul", label: "นำการ์ดใบนี้เข้า Soul ของการ์ดอื่นที่มีคุณสมบัติ…", hint: "ไม่ต้องใส่ค่า" },
@@ -218,6 +222,7 @@ export interface AutoEffect {
   bDefense?: number;
   bSize?: number;                         // Size ที่เพิ่ม/ลด (ติดลบ = ลด Size) ของผู้ได้รับบัฟ
   soulSrc?: "drop" | "deck" | "hand" | "handDrop";
+  attackBy?: "opp" | "self";                       // requireAttacks: นับการโจมตีของใคร (ค่าเริ่มต้น opp = คู่แข่ง)
   reqZones?: ("field" | "hand" | "drop")[];        // requireOnField: ตรวจการ์ดที่กำหนดใน โซนไหนบ้าง (ไม่ใส่ = สนามอย่างเดียว) — เจอในโซนใดโซนหนึ่งก็ถือว่ามี
   fromZone?: "drop" | "deck" | "dropDeck";          // namedToHand: เอาการ์ดจากสุสาน / กองเด็ค / ทั้งสองที่ (สุสานก่อน)               // chooseAddSoul: นำการ์ดจากสุสาน (drop) หรือบนกองเด็ค (deck)
   handOnly?: boolean;                      // handBuff: บัฟเฉพาะตอนอยู่บนมือ (ไม่คงบัฟหลังลงสนาม)
@@ -581,6 +586,7 @@ export interface GameState {
   pendingFreeCall?: { queue: { side: "host" | "guest"; cardId: string }[] } | null; // รอผู้เล่นตัดสินใจ Call การ์ดจากสุสานโดยไม่จ่าย Call Cost (dropCallFree) — คนแรกในคิวคือผู้ตัดสินใจ
   pendingSoul?: PendingSoul | null; // รอผู้เล่นเลือกการ์ดที่จะถอด Soul
   pendingTarget?: PendingTarget | null; // รอผู้เล่นเลือกเป้าหมายมอนสเตอร์ศัตรู
+  endPhaseRequest?: "host" | "guest" | null; // มีเอฟเฟกต์ endOppPhase รอให้จังหวะ Counter/ต่อสู้จบก่อนแล้วค่อยจบเฟสของคู่แข่ง (ค่า = เจ้าของเอฟเฟกต์)
   moveWindow?: "host" | "guest" | null; // ฝั่งป้องกันกำลังเลือก Move ตอนเริ่ม Attack Phase // การโจมตีที่กำลังรอ Counter
   firstPlayer: "host" | "guest";
   attacksThisTurn: number; // ใช้จำกัดเทิร์นแรกของผู้เล่นคนแรก

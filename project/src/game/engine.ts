@@ -1057,6 +1057,22 @@ function runSkills(
           log(g, `${card.name}: นำ ${got.map(id => getCard(id)?.name ?? "การ์ด").join(", ")} ขึ้นมือ${fromDeck > 0 ? " (สับเด็ค)" : ""}`);
           break;
         }
+        case "endOppPhase": {
+          if (g.currentTurn === side) { log(g, `${card.name}: ตอนนี้ไม่ใช่เทิร์นของคู่แข่ง — ไม่มีเฟสของคู่แข่งให้จบ`); break; }
+          if (g.battle || g.spellWindow) { g.endPhaseRequest = side; log(g, `${card.name}: จะจบเฟส ${PHASE_TH[g.phase]} ของคู่แข่งหลังจังหวะนี้จบ`); break; }
+          applyPhaseEnd(g, side);
+          break;
+        }
+        case "requireAttacks": {
+          // นับจำนวนครั้งที่ฝั่งนั้นโจมตีในเทิร์นนี้ (เฉพาะเจ้าของเทิร์นโจมตีได้ จึงนับได้เมื่อเป็นเทิร์นของฝั่งนั้น) — รวมการโจมตีที่กำลังเกิดอยู่
+          const need = Math.max(1, n);
+          const who = eff.attackBy === "self" ? side : other(side);
+          const cnt = g.currentTurn === who ? g.attacksThisTurn : 0;
+          const whoTxt = eff.attackBy === "self" ? "เรา" : "คู่แข่ง";
+          if (cnt < need) { abort = true; log(g, `${card.name}: ${whoTxt}โจมตีไปแล้ว ${cnt} ครั้งในเทิร์นนี้ (ต้องครบ ${need} ครั้ง) — เอฟเฟกต์ที่เหลือไม่ทำงาน`); break; }
+          log(g, `${card.name}: ${whoTxt}โจมตีไปแล้ว ${cnt} ครั้ง (ครบ ${need} ครั้ง) — ทำเอฟเฟกต์ถัดไปได้`);
+          break;
+        }
         case "requireOnField": {
           // ต้องมีการ์ดที่กำหนดครบทุกชื่อ (คั่นด้วย , ) อยู่ในสนามของเรา จึงทำเอฟเฟกต์ถัดไป ไม่งั้นข้ามที่เหลือของสกิลนี้
           const names = (eff.refName ?? "").split(",").map(x => x.trim().toLowerCase()).filter(Boolean);
@@ -1223,6 +1239,7 @@ function startTurn(g: GameState, skipDraw: boolean) {
   g.pendingSoul = null;
   g.pendingTarget = null;
   g.pendingFreeCall = null;
+  g.endPhaseRequest = null;
   g.pendingZoneCall = null;
   // ลำดับเทิร์น: Stand → Draw → Charge & Draw → Main → Attack → Final (ข้าม Draw เฉพาะเมื่อปิดกติกา "ผู้เล่นคนแรกจั่วด้วย")
   g.phase = skipDraw ? "charge" : "draw";
@@ -1587,6 +1604,12 @@ export function endTurn(state: GameState): GameState {
   if (state.battle || state.moveWindow || state.spellWindow || state.pendingLook || state.pendingSoul || state.pendingTarget || state.pendingFreeCall || state.pendingZoneCall || !mulliganDone(state)) return state;
   const g = structuredClone(state);
   if (g.winner) return g;
+  endTurnMut(g);
+  return g;
+}
+
+// จบเทิร์นบนสถานะที่กำลังแก้ไขอยู่ (ใช้ร่วมกับเอฟเฟกต์ที่บังคับจบเฟส)
+function endTurnMut(g: GameState) {
   (["host", "guest"] as Side[]).forEach(s => {
     [...g[s].monsters, ...itemsOf(g[s])].forEach(m => {
       m.tempPower = 0; m.tempCritical = 0; m.tempDefense = 0; m.tempSize = 0; m.tempSrc = undefined; m.nullified = false; m.tempGrantedSkills = undefined;
@@ -1595,7 +1618,29 @@ export function endTurn(state: GameState): GameState {
   g.currentTurn = other(g.currentTurn);
   g.turn++;
   startTurn(g, false);
-  return g;
+}
+
+// เอฟเฟกต์ endOppPhase: จบเฟสปัจจุบันของเทิร์นคู่แข่ง (owner = เจ้าของเอฟเฟกต์ ซึ่งไม่ใช่เจ้าของเทิร์น)
+const PHASE_TH: Record<string, string> = { draw: "Draw", charge: "Charge & Draw", main: "Main", attack: "Attack", final: "Final" };
+function applyPhaseEnd(g: GameState, owner: Side) {
+  if (g.winner) return;
+  const turnSide = g.currentTurn;
+  if (turnSide === owner) { log(g, "ตอนนี้ไม่ใช่เทิร์นของคู่แข่ง — ไม่มีเฟสของคู่แข่งให้จบ"); return; }
+  const ph = g.phase;
+  if (ph === "draw" || ph === "charge") { log(g, `เฟส ${PHASE_TH[ph]} ของคู่แข่งจบด้วยเอฟเฟกต์ไม่ได้`); return; }
+  log(g, `⏹ จบเฟส ${PHASE_TH[ph]} ของ${nameOf(turnSide)}!`);
+  if (ph === "main") {
+    // ถ้าเกมใช้ Attack Phase เข้า Attack Phase ต่อ ไม่งั้นข้ามไป Final
+    if (g.rules.useAttackPhase) { g.phase = "attack"; log(g, `${nameOf(turnSide)} เข้าสู่ Attack Phase`); return; }
+  }
+  if (ph === "main" || ph === "attack") {
+    g.phase = "final";
+    log(g, `${nameOf(turnSide)} เข้าสู่ Final Phase`);
+    g[turnSide].monsters.forEach(m => { const c = cardOfFc(m); if (c) applyEffects(g, turnSide, c, "onFinal", { fc: m }); });
+    fireSet(g, turnSide, "onFinal");
+    return;
+  }
+  endTurnMut(g); // จบ Final Phase = จบเทิร์น
 }
 
 /* ------------------------------------------------------------------ */
@@ -2983,6 +3028,12 @@ function sameOption(a: CounterOption, b: CounterOption) {
 function finishWindow(g: GameState) {
   if (g.battle) resolveBattle(g);
   else if (g.spellWindow) resolveSpell(g);
+  // endOppPhase ที่รอจังหวะ Counter/ต่อสู้จบ: จบเฟสของคู่แข่งตอนนี้ (ถ้าไม่มีหน้าต่างอื่นค้างอยู่)
+  if (g.endPhaseRequest && !g.battle && !g.spellWindow && !g.pendingLook && !g.pendingSoul && !g.pendingTarget && !g.pendingZoneCall && !g.winner) {
+    const owner = g.endPhaseRequest;
+    g.endPhaseRequest = null;
+    applyPhaseEnd(g, owner);
+  }
 }
 
 function resolveSpell(g: GameState) {

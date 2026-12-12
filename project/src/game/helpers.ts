@@ -85,6 +85,8 @@ export function effectText(e: AutoEffect): string {
       return `เมื่อการ์ดนี้อยู่ในสุสาน ${w} สามารถ Call การ์ดนี้ลงสนามโดยไม่จ่าย Call Cost ได้`;
     }
     case "reduceDamage": return `Counter: ลดความเสียหายที่ได้รับลง ${v} หน่วย (จากการโจมตีหรือเวทดาเมจที่ศัตรูใช้ตอนนี้)`;
+    case "endOppPhase": return "จบเฟสปัจจุบันของคู่แข่ง (ถ้าเป็นเทิร์นของคู่แข่ง: Main → Attack · Attack → Final · Final → จบเทิร์น)";
+    case "requireAttacks": return `ถ้า${e.attackBy === "self" ? "เรา" : "คู่แข่ง"}โจมตีไปแล้ว ${v} ครั้งขึ้นไปในเทิร์นนี้ จึงทำความสามารถถัดไปได้`;
     case "requireOnField": {
       const nm = (e.refName ?? "").split(",").map(x => x.trim()).filter(Boolean);
       const zt = (e.reqZones && e.reqZones.length ? e.reqZones : ["field"]).map(z => z === "field" ? "สนาม" : z === "hand" ? "มือ" : "สุสาน").join("หรือ");
@@ -306,6 +308,8 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "ไม่สามารถถูกยกเลิกความสามารถได้", skill: { trigger: "continuous", effects: [{ type: "unnullifiable", value: 1 }] } },
   { label: "ตราบที่การ์ดนี้อยู่ในสนาม เราไม่แพ้ด้วยอะไรทั้งสิ้น", skill: { trigger: "continuous", effects: [{ type: "cannotLose", value: 1 }] } },
   { label: "Counter: ลดความเสียหายที่ได้รับ 2", skill: { trigger: "onCounter", effects: [{ type: "reduceDamage", value: 2 }] } },
+  { label: "Counter: ถ้าคู่แข่งโจมตีแล้ว 2 ครั้งขึ้นไป → ลดความเสียหาย 2", skill: { trigger: "onCounter", timing: "attack", effects: [{ type: "requireAttacks", value: 2, attackBy: "opp" }, { type: "reduceDamage", value: 2 }] } },
+  { label: "Counter: จบเฟสปัจจุบันของคู่แข่ง", skill: { trigger: "onCounter", timing: "any", effects: [{ type: "endOppPhase", value: 1 }] } },
   { label: "Soulguard", skill: { trigger: "continuous", effects: [{ type: "soulguard", value: 1 }] } },
   { label: "Lifelink 1 (ตายแล้วโดนดาเมจ)", skill: { trigger: "continuous", effects: [{ type: "lifelink", value: 1 }] } },
   { label: "ร่าย: ถ้ามีการ์ด X ในสนาม → เลือกการ์ดจากมือ/สุสานเข้า Soul 1", skill: { trigger: "onCast", effects: [{ type: "requireOnField", value: 1, refName: "" }, { type: "chooseAddSoul", value: 1, soulSrc: "handDrop" }] } },
