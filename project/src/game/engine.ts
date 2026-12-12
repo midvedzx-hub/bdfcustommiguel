@@ -1,10 +1,10 @@
 import { condBuffAmounts, deckBuddies, SOUL_GRANT_KEYWORDS } from "@/types";
 import type {
-  CallZone, StatSrc, GameState, PlayerState, HandMod, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect,
+  CallZone, StatSrc, GameState, PlayerState, HandMod, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect, SkillCond,
 } from "@/types";
-import { DEFAULT_RULES, callCostAmounts, canTransform, transformCostAmounts, isMonsterImpact, matchesType, callSelfEffect, withCallCostReduced } from "@/types";
+import { DEFAULT_RULES, TRIGGER_LABELS, callCostAmounts, canTransform, transformCostAmounts, isMonsterImpact, matchesType, callSelfEffect, withCallCostReduced } from "@/types";
 import { uid } from "@/storage";
-import { skillLines } from "@/game/helpers";
+import { skillLines, condText } from "@/game/helpers";
 
 export type Side = "host" | "guest";
 export type { AttackTarget };
@@ -420,6 +420,7 @@ function mDestroyMonster(g: GameState, side: Side, monsterUid: string, via: "eff
   offerLeaveSoul(g, side, m.soul, "drop");
   log(g, `${card?.name ?? "มอนสเตอร์"} ถูกทำลาย`);
   if (card) applyEffects(g, side, card, "onDestroyed");
+  if (card) fireFieldTriggers(g, side, "onAllyDestroyed", card); // มอนสเตอร์ใบอื่นของเราที่ตอบสนอง
   // Lifelink: เมื่อการ์ดนี้ตาย เจ้าของโดนดาเมจตามค่า Lifelink
   const ll = card ? keywordValueActive(m, card, "lifelink") : 0;
   if (ll > 0 && !g.winner) {
@@ -550,12 +551,86 @@ export function resolveTargetChoice(state: GameState, side: Side, uids: string[]
   return { state: g, ok: true, msg: "เลือกเป้าหมายแล้ว" };
 }
 
+// ---------------------------------------------------------------------------
+// เงื่อนไขเพิ่มเติม (skill.when) + ตัวกรองเหตุการณ์ (skill.event) ของสกิล
+// ---------------------------------------------------------------------------
+type SkillCtx = { fc?: FieldCard; all?: boolean; eventCard?: Card };
+const cmpNum = (a: number, op: "gte" | "lte" | "eq" | undefined, b: number) => op === "lte" ? a <= b : op === "eq" ? a === b : a >= b;
+function textMatchesCard(c: Card | undefined, match: "attr" | "name" | undefined, text: string | undefined): boolean {
+  const alts = splitAlts(text);
+  if (alts.length === 0) return true;      // ว่าง = ไม่กรอง
+  if (!c) return false;
+  return alts.some(a => (match === "name" ? altHas(c.name, a) : altHas(c.attribute, a)));
+}
+function evalCond(g: GameState, side: Side, ctx: SkillCtx, c: SkillCond): boolean {
+  const me = g[side], op = g[other(side)];
+  const v = c.value;
+  switch (c.kind) {
+    case "life": return cmpNum(me.life, c.op, v);
+    case "oppLife": return cmpNum(op.life, c.op, v);
+    case "gauge": return cmpNum(me.gaugePile.length, c.op, v);
+    case "oppGauge": return cmpNum(op.gaugePile.length, c.op, v);
+    case "hand": return cmpNum(me.hand.length, c.op, v);
+    case "oppHand": return cmpNum(op.hand.length, c.op, v);
+    case "drop": return cmpNum(me.dropZone.length, c.op, v);
+    case "oppDrop": return cmpNum(op.dropZone.length, c.op, v);
+    case "deck": return cmpNum(me.deck.length, c.op, v);
+    case "soul": return cmpNum(ctx.fc?.soul.length ?? 0, c.op, v);
+    case "monsters": return cmpNum(me.monsters.length, c.op, v);
+    case "oppMonsters": return cmpNum(op.monsters.length, c.op, v);
+    case "myTurn": return (g.currentTurn === side) === (v >= 1);
+    case "fieldHas": {
+      const pools = c.where === "opponent" ? [op] : c.where === "any" ? [me, op] : [me];
+      const n = pools.reduce((s, q) => s + fieldCardsOf(q).filter(f => textMatchesCard(cardOfFc(f), c.match, c.text)).length, 0);
+      return cmpNum(n, c.op, Math.max(0, v));
+    }
+    default: return true;
+  }
+}
+// ตรวจว่าสกิลนี้ "ผ่านเงื่อนไข" หรือไม่ (ตัวกรองเหตุการณ์ไม่ผ่าน = เงียบ ๆ ไม่ทำงาน · เงื่อนไขเพิ่มเติมไม่ผ่าน = ลงบันทึกให้เห็น)
+export function skillGateOk(g: GameState, side: Side, card: Card, sk: AutoSkill, ctx: SkillCtx): boolean {
+  if (sk.event) {
+    const ec = ctx.eventCard;
+    if (!ec) return false;
+    const t = sk.event.cardType;
+    if (t && t !== "any" && ec.type !== t) return false;
+    if (!textMatchesCard(ec, sk.event.match, sk.event.text)) return false;
+  }
+  if (sk.when && sk.when.length > 0 && sk.trigger !== "continuous") {
+    const bad = sk.when.find(c => !evalCond(g, side, ctx, c));
+    if (bad) { log(g, `${card.name}: เงื่อนไขไม่ครบ (ต้องการ ${condText(bad)}) — ความสามารถไม่ทำงาน`); return false; }
+  }
+  return true;
+}
+const gameBusy = (g: GameState) => !!(g.pendingTarget || g.pendingLook || g.pendingSoul || g.pendingZoneCall || g.winner);
+// ทริกเกอร์ที่ "การ์ดอื่นบนสนาม" ตอบสนองต่อเหตุการณ์ (ร่ายเวท / ลงมอนสเตอร์ / มอนสเตอร์ถูกทำลาย)
+// owner = เจ้าของการ์ดที่ตอบสนอง · eventCard = การ์ดที่เป็นเหตุการณ์ · exceptUid = ข้ามการ์ดใบนี้ (เช่น ใบที่เพิ่งลง)
+// หมายเหตุ: ถ้ามีการรอเลือกค้างอยู่ (เช่น เวทที่ต้องเลือกเป้าหมาย) การตอบสนองจะถูกข้ามพร้อมบันทึก ไม่ให้ชนกัน
+function fireFieldTriggers(g: GameState, owner: Side, trigger: AutoTrigger, eventCard: Card, exceptUid?: string) {
+  const reacts = (c: Card | undefined) => !!c && (c.autoSkills ?? []).some(sk => sk.trigger === trigger);
+  const fcs = fieldCardsOf(g[owner]).filter(f => f.uid !== exceptUid && reacts(cardOfFc(f)));
+  const sets = g[owner].setZone.filter(id => { const c = getCard(id); return !!c && hasSetKeyword(c) && reacts(c); });
+  if (fcs.length + sets.length === 0) return;
+  if (gameBusy(g)) { log(g, `(ความสามารถ “${TRIGGER_LABELS.find(t => t.value === trigger)?.label ?? trigger}” ของ ${nameOf(owner)} ข้ามไป เพราะกำลังรอเลือกอยู่)`); return; }
+  fcs.forEach(f => {
+    if (gameBusy(g)) return;
+    const c = cardOfFc(f);
+    if (c && g[owner].monsters.concat(itemsOf(g[owner])).some(x => x.uid === f.uid)) applyEffects(g, owner, c, trigger, { fc: f, eventCard });
+  });
+  if (!gameBusy(g)) fireSet(g, owner, trigger, { eventCard });
+}
+// เวท/Impact ถูกร่ายสำเร็จ (ไม่ถูกยกเลิก)
+function fireCastTriggers(g: GameState, caster: Side, card: Card) {
+  fireFieldTriggers(g, caster, "onOwnCast", card);
+  fireFieldTriggers(g, other(caster), "onOppCast", card);
+}
+
 function applyEffects(
   g: GameState,
   side: Side,
   card: Card,
   trigger: AutoTrigger,
-  ctx?: { fc?: FieldCard }
+  ctx?: SkillCtx
 ) {
   runSkills(g, side, card, (card.autoSkills ?? []).filter(sk => sk.trigger === trigger), ctx ?? {});
 }
@@ -566,9 +641,10 @@ function runSkills(
   side: Side,
   card: Card,
   skills: AutoSkill[],
-  ctx: { fc?: FieldCard; all?: boolean }
+  ctx: SkillCtx
 ) {
   const opp = other(side);
+  skills = skills.filter(sk => skillGateOk(g, side, card, sk, ctx)); // เงื่อนไขเพิ่มเติม / ตัวกรองเหตุการณ์ (เช็กครั้งเดียวตอนเริ่ม)
   for (let si = 0; si < skills.length; si++) {
     let skill = skills[si];
     // กลุ่มตัวเลือก: สกิลกลุ่มเดียวกันทำงานแค่อันเดียวที่ผู้เล่นเลือก (เจอสมาชิกตัวแรกของกลุ่มแล้วหยุดถาม ที่เหลือของกลุ่มข้ามไป)
@@ -599,7 +675,7 @@ function runSkills(
         const cands = g[opp].monsters.filter(m => eff.type !== "restOpponent" || m.state === "stand");
         if (cands.length > n) {
           const restOfSkill = skill.effects.slice(ei + 1);
-          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
           g.pendingTarget = {
             side, cardId: card.id, effType: eff.type, n, candidates: cands.map(m => m.uid), noStand: !!eff.noStand, noStandMode: eff.noStandMode ?? "turn",
             cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null,
@@ -616,7 +692,7 @@ function runSkills(
         if (cands.length === 0) { log(g, `${card.name}: ศัตรูไม่มีมอนสเตอร์ที่ Defense ${limit} หรือต่ำกว่า — ความสามารถไม่ได้ผล`); continue; }
         if (cands.length > cnt) {
           const restOfSkill = skill.effects.slice(ei + 1);
-          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
           g.pendingTarget = {
             side, cardId: card.id, effType: "destroyOpponentMonster", n: cnt, candidates: cands.map(m => m.uid), noStand: false, noStandMode: "turn",
             cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null,
@@ -638,7 +714,7 @@ function runSkills(
           if (eff.shuffleAfter && zones.includes("deck")) { shuffleInPlace(g[side].deck); }
         } else {
           const restOfSkill = skill.effects.slice(ei + 1);
-          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
           g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
           log(g, `${card.name}: ${nameOf(side)} เลือก${noun}${eff.condText ? `ที่มี${eff.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${eff.condText}” ` : ""}จาก${zones.map(z => ZONE_CALL_NAME[z]).join("หรือ")} เพื่อ${kind === "Item" ? "ติดตั้งเพิ่ม" : "คอลลงสนาม"}ได้สูงสุด ${Math.max(1, n)} ${kind === "Item" ? "ใบ" : "ตัว"}`);
           return;
@@ -739,7 +815,7 @@ function runSkills(
             const opts = zoneCallOptions(g, probe);
             if (opts.reduce((a, o) => a + o.count, 0) > Math.max(1, n)) {
               const restOfSkill = skill.effects.slice(ei + 1);
-              const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+              const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
               g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
               log(g, `${card.name}: ${nameOf(side)} เลือกการ์ดจากสุสาน ${Math.max(1, n)} ใบเพื่อนำขึ้นมือ`);
               return;
@@ -956,7 +1032,7 @@ function runSkills(
             const opts = zoneCallOptions(g, probe);
             if (opts.reduce((a, o) => a + o.count, 0) > want) {
               const restOfSkill = skill.effects.slice(ei + 1);
-              const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+              const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
               g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
               log(g, `${card.name}: ${nameOf(side)} เลือกการ์ด “${eff.refName?.trim()}” ${want} ใบจาก${zone === "drop" ? "สุสาน" : zone === "deck" ? "กองเด็ค" : "สุสานหรือกองเด็ค"} เพื่อนำขึ้นมือ`);
               return;
@@ -1043,7 +1119,7 @@ function runSkills(
           const cands = [...g[side].monsters, ...itemsOf(g[side])].filter(m => removableSoulCount(m) >= Math.max(1, n));
           if (cands.length === 0) { abort = true; log(g, `${card.name}: ไม่มีการ์ดที่มี Soul พอให้ถอด เอฟเฟกต์ที่เหลือไม่ทำงาน`); break; }
           const restOfSkill = skill.effects.slice(ei + 1);
-          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+          const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
           g.pendingSoul = {
             side, cardId: card.id, n: Math.max(1, n), candidates: cands.map(c => c.uid),
             cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid, firstIsRest: restOfSkill.length > 0 } : null,
@@ -1682,6 +1758,7 @@ function placeCalled(g: GameState, side: Side, cardId: string, card: Card, posit
   }
   applyEffects(g, side, card, "onCall", { fc });
   if (isBuddyCall) applyEffects(g, side, card, "onBuddyCall", { fc });
+  fireFieldTriggers(g, side, "onAllyCall", card, fc.uid); // มอนสเตอร์ใบอื่นของเราที่ตอบสนองต่อการลงสนาม
   recalcAuras(g);
   return fc;
 }
@@ -2164,7 +2241,7 @@ function condBuffTargets(g: GameState, side: Side, e: AutoEffect, self: FieldCar
 }
 
 // ทำงานสกิลของการ์ด Set ที่อยู่ในช่อง Set ตามทริกเกอร์ (ต้นเทิร์น / Final / มอนสเตอร์เราโจมตี / ทำลายศัตรู / ทำดาเมจ)
-function fireSet(g: GameState, side: Side, trigger: AutoTrigger, ctx: { fc?: FieldCard } = {}) {
+function fireSet(g: GameState, side: Side, trigger: AutoTrigger, ctx: { fc?: FieldCard; eventCard?: Card } = {}) {
   // ไม่มีการ์ดเป้าหมาย (เช่น ต้นเทิร์น / Final) บัฟที่ตั้งไว้จะใช้กับมอนสเตอร์ทุกตัวของเรา
   [...g[side].setZone].forEach(id => {
     if (g.winner) return;
@@ -2931,14 +3008,16 @@ function resolveSpell(g: GameState) {
     const fc = placeCalled(g, w.casterSide, w.cardId, card, w.impactCall.position, plan, "impact");
     // นับเป็นการร่าย Impact: สกิล "เมื่อร่าย" ของมอนสเตอร์ไม้ตายทำงานด้วย
     if ((card.autoSkills ?? []).some(sk => sk.trigger === "onCast")) applyEffects(g, w.casterSide, card, "onCast", { fc });
+    fireCastTriggers(g, w.casterSide, card);
     return;
   }
   if (w.negated) { log(g, `${card.name} ถูกยกเลิก ไม่มีผล`); return; }
   const trig = castTrigger(card);
-  if (!trig) { log(g, `${card.name} ไม่มีผลที่ทำงานตอนร่าย`); return; }
+  if (!trig) { log(g, `${card.name} ไม่มีผลที่ทำงานตอนร่าย`); fireCastTriggers(g, w.casterSide, card); return; }
   g.spellReduce = w.reduceBy && w.reduceBy > 0 ? { side: other(w.casterSide), by: w.reduceBy } : null;
   applyEffects(g, w.casterSide, card, trig);
   g.spellReduce = null;
+  fireCastTriggers(g, w.casterSide, card);
 }
 
 // หลังใช้ Counter 1 ใบ: ถ้ามีการเลือกการ์ดค้างให้รอก่อน ไม่งั้นถ้าไม่มี Counter เหลือให้ปิดจังหวะ

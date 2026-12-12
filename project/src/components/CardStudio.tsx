@@ -11,7 +11,7 @@ import { ImageUpload } from "@/components/ImageUpload";
 import { CardView } from "@/components/CardView";
 import { SKILL_TEMPLATES } from "@/game/helpers";
 import { AddEffectButton, TemplateChips, newEffect } from "@/components/EffectPicker";
-import { EffectRow, CounterOptions, NullifyProofToggle, ChoiceGroupControl } from "@/components/SkillEditor";
+import { EffectRow, CounterOptions, NullifyProofToggle, ChoiceGroupControl, ConditionControl } from "@/components/SkillEditor";
 import { CustomKeywordPanel } from "@/components/CustomKeywords";
 import { KEYWORD_DEFS, KW_CATEGORIES, type KeywordDef } from "@/game/keywords";
 
@@ -655,6 +655,7 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
                     <CounterOptions skill={skill} onChange={sk => updateSkill(si, sk)} />
                     <NullifyProofToggle skill={skill} onChange={sk => updateSkill(si, sk)} />
                     <ChoiceGroupControl skill={skill} onChange={sk => updateSkill(si, sk)} />
+                    <ConditionControl skill={skill} onChange={sk => updateSkill(si, sk)} />
                     {skill.effects.map((eff, ei) => (
                       <EffectRow key={ei} eff={eff} onChange={e2 => updateEffect(si, ei, e2)} onRemove={() => removeEffect(si, ei)} />
                     ))}

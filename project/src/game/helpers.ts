@@ -1,6 +1,6 @@
-import type { Flag, Card, AutoSkill, AutoEffect } from "@/types";
+import type { Flag, Card, AutoSkill, AutoEffect, SkillCond } from "@/types";
 import { getCustomKeywords } from "@/storage";
-import { TRIGGER_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
+import { TRIGGER_LABELS, COND_KIND_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 
 export function getFlagColor(flag?: Flag | null): string {
@@ -180,6 +180,31 @@ export function effectText(e: AutoEffect): string {
 }
 
 // สร้างข้อความสกิลอัตโนมัติสำหรับแสดงบนการ์ด (คนสร้างการ์ดไม่ต้องพิมพ์เอง)
+// ข้อความอธิบายตัวกรองเหตุการณ์ + เงื่อนไขเพิ่มเติมของสกิล (แสดงบนการ์ด / หน้าต่าง Inspect)
+const OP_SYMBOL: Record<string, string> = { gte: "≥", lte: "≤", eq: "=" };
+export function condText(c: SkillCond): string {
+  const label = COND_KIND_LABELS.find(k => k.value === c.kind)?.label ?? c.kind;
+  const op = OP_SYMBOL[c.op ?? "gte"];
+  if (c.kind === "myTurn") return c.value >= 1 ? "เป็นเทิร์นของเรา" : "เป็นเทิร์นของศัตรู";
+  if (c.kind === "fieldHas") {
+    const who = c.where === "opponent" ? "ของศัตรู" : c.where === "any" ? "ของทั้งสองฝ่าย" : "ของเรา";
+    const t = (c.text ?? "").trim();
+    return `สนาม${who}มีการ์ด${t ? `${c.match === "name" ? "ชื่อ" : "คุณสมบัติ"} “${t}”` : ""} ${op} ${c.value} ใบ`;
+  }
+  return `${label.replace(/ \(.*\)$/, "")} ${op} ${c.value}`;
+}
+export function gateText(sk: AutoSkill): string {
+  const parts: string[] = [];
+  const ev = sk.event;
+  if (ev && (ev.cardType && ev.cardType !== "any" || (ev.text ?? "").trim())) {
+    const tn: Record<string, string> = { Spell: "เวท", Impact: "Impact", Monster: "มอนสเตอร์", Item: "ไอเทม" };
+    const t = (ev.text ?? "").trim();
+    parts.push(`เฉพาะ${ev.cardType && ev.cardType !== "any" ? tn[ev.cardType] : "การ์ด"}${t ? `ที่มี${ev.match === "name" ? "ชื่อ" : "คุณสมบัติ"} “${t}”` : ""}`);
+  }
+  (sk.when ?? []).forEach(c => parts.push(condText(c)));
+  return parts.length ? `[${parts.join(" และ ")}] ` : "";
+}
+
 export function skillLines(card: Card): string[] {
   const lines: string[] = [];
   if (card.limitPerTurn && card.limitPerTurn > 0) lines.push(`ใช้ได้ ${Math.floor(card.limitPerTurn)} ครั้งต่อเทิร์น (นับรวมการ์ดชื่อเดียวกัน)`);
@@ -212,7 +237,7 @@ export function skillLines(card: Card): string[] {
     const usesStr = sk.trigger === "onCounterAct" && sk.maxPerTurn !== undefined && sk.maxPerTurn !== 1
       ? (sk.maxPerTurn <= 0 ? "[ใช้ได้ไม่จำกัดครั้งต่อเทิร์น] " : `[ใช้ได้ ${Math.floor(sk.maxPerTurn)} ครั้งต่อเทิร์น] `) : "";
     const proofStr = sk.nullifyProof ? " (ความสามารถนี้ไม่สามารถถูกยกเลิกได้)" : "";
-    const body = usesStr + costStr + sk.effects.map(e => effectText(e) + (e.type === "condBuff" && sk.trigger !== "continuous" ? " จนจบเทิร์น" : "")).join("、");
+    const body = gateText(sk) + usesStr + costStr + sk.effects.map(e => effectText(e) + (e.type === "condBuff" && sk.trigger !== "continuous" ? " จนจบเทิร์น" : "")).join("、");
     const helpStr = (help ? ` — ${help}` : "") + proofStr;
     let line = sk.name
       ? `【${sk.name}】${sk.trigger === "continuous" ? "" : `${trig}${timing}: `}${body}${helpStr}`
@@ -330,6 +355,8 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "Counter: ทำลายผู้โจมตี", skill: { trigger: "onCounter", effects: [{ type: "destroyAttacker", value: 1 }] } },
   { label: "Counter: Def +10000", skill: { trigger: "onCounter", effects: [{ type: "buffDefense", value: 10000 }] } },
   { label: "ร่าย: ทำลายมอนสเตอร์ที่ Defense 5000 หรือต่ำกว่า", skill: { trigger: "onCast", effects: [{ type: "destroyDefenseLE", value: 5000 }] } },
+  { label: "เมื่อเราร่ายเวท (คุณสมบัติ X) → จั่ว 1", skill: { trigger: "onOwnCast", event: { cardType: "Spell", match: "attr", text: "X" }, effects: [{ type: "draw", value: 1 }] } },
+  { label: "ถ้า Life เรา ≤ 3 → จั่ว 1 (ตอนลงสนาม)", skill: { trigger: "onCall", when: [{ kind: "life", op: "lte", value: 3 }], effects: [{ type: "draw", value: 1 }] } },
   { label: "ร่าย: ทำลายมอนสเตอร์ 1", skill: { trigger: "onCast", effects: [{ type: "destroyOpponentMonster", value: 1 }] } },
   { label: "ร่าย: ฟื้น Life 2", skill: { trigger: "onCast", effects: [{ type: "addLife", value: 2 }] } },
 ];
@@ -357,5 +384,9 @@ export const TRIGGER_HELP: Record<string, string> = {
   onBuddyCall: "ทำงานเมื่อลงสนามด้วย Buddy Call",
   onTurnStart: "ทำงานต้นเทิร์นของเรา",
   onFinal: "ทำงานใน Final Phase ของเรา",
+  onOwnCast: "ทำงานเมื่อเราร่ายเวท/Impact ขณะการ์ดนี้อยู่บนสนามของเรา (หรืออยู่ในช่อง Set) — ตั้งตัวกรองชนิด/ชื่อ/คุณสมบัติของการ์ดที่ร่ายได้",
+  onOppCast: "ทำงานเมื่อศัตรูร่ายเวท/Impact ขณะการ์ดนี้อยู่บนสนามของเรา (หลังเวทนั้นไม่ถูกยกเลิก)",
+  onAllyCall: "ทำงานเมื่อเราลงมอนสเตอร์ใบอื่นลงสนาม ขณะการ์ดนี้อยู่บนสนาม",
+  onAllyDestroyed: "ทำงานเมื่อมอนสเตอร์ใบอื่นของเราถูกทำลาย ขณะการ์ดนี้ยังอยู่บนสนาม",
   continuous: "สกิลถาวร ทำงานตลอดที่การ์ดอยู่บนสนาม",
 };

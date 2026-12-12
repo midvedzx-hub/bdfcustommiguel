@@ -1,7 +1,7 @@
 import type { CallZone } from "@/types";
 import { Trash2 } from "lucide-react";
-import type { AutoEffect, AutoEffectType, AutoSkill, CardFilter, CounterCost, CounterTiming } from "@/types";
-import { EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
+import type { AutoEffect, AutoEffectType, AutoSkill, CardFilter, CounterCost, CounterTiming, EventFilter, SkillCond, SkillCondKind } from "@/types";
+import { COND_KIND_LABELS, EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 import { EffectSelect } from "@/components/EffectPicker";
 
@@ -461,6 +461,76 @@ export function CounterOptions({ skill, onChange }: { skill: AutoSkill; onChange
 }
 
 // สกิลนี้ไม่สามารถถูกยกเลิกด้วยความสามารถ (Nullify) ได้
+const EVENT_TRIGGERS = ["onOwnCast", "onOppCast", "onAllyCall", "onAllyDestroyed"];
+const EVENT_TYPE_OPTIONS: Record<string, { value: NonNullable<EventFilter["cardType"]>; label: string }[]> = {
+  onOwnCast: [{ value: "any", label: "เวทหรือ Impact ก็ได้" }, { value: "Spell", label: "เฉพาะเวท" }, { value: "Impact", label: "เฉพาะ Impact" }],
+  onOppCast: [{ value: "any", label: "เวทหรือ Impact ก็ได้" }, { value: "Spell", label: "เฉพาะเวท" }, { value: "Impact", label: "เฉพาะ Impact" }],
+  onAllyCall: [{ value: "any", label: "การ์ดที่ลงก็ได้" }, { value: "Monster", label: "เฉพาะมอนสเตอร์" }],
+  onAllyDestroyed: [{ value: "any", label: "การ์ดที่ถูกทำลายก็ได้" }, { value: "Monster", label: "เฉพาะมอนสเตอร์" }],
+};
+const EVENT_WHO: Record<string, string> = { onOwnCast: "ที่เราร่าย", onOppCast: "ที่ศัตรูร่าย", onAllyCall: "ที่เราลง", onAllyDestroyed: "ของเราที่ถูกทำลาย" };
+
+// เงื่อนไขของสกิล: ตัวกรองการ์ดที่เป็นเหตุการณ์ (ร่ายเวท/ลงมอนสเตอร์...) + เงื่อนไขเพิ่มเติม (Life / เกจ / มือ / มีการ์ดบนสนาม ฯลฯ) ใช้ได้ทุกทริกเกอร์ ยกเว้นสกิลถาวร
+export function ConditionControl({ skill, onChange }: { skill: AutoSkill; onChange: (s: AutoSkill) => void }) {
+  const isEvent = EVENT_TRIGGERS.includes(skill.trigger);
+  const conds = skill.when ?? [];
+  const ev = skill.event ?? {};
+  const setEv = (patch: Partial<EventFilter>) => {
+    const next = { ...ev, ...patch };
+    const empty = (!next.cardType || next.cardType === "any") && !(next.text ?? "").trim();
+    onChange({ ...skill, event: empty ? undefined : next });
+  };
+  const setConds = (arr: SkillCond[]) => onChange({ ...skill, when: arr.length ? arr : undefined });
+  const upd = (i: number, patch: Partial<SkillCond>) => setConds(conds.map((c, j) => (j === i ? { ...c, ...patch } : c)));
+  const small = `${sel} !py-0.5 text-xs`;
+  if (skill.trigger === "continuous" && !isEvent) return null;
+  return (
+    <div className="mb-2 rounded-lg border border-amber-700/40 bg-amber-950/20 px-2 py-1.5 text-xs text-slate-300 space-y-1.5">
+      {isEvent && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="font-bold text-amber-300">ทำงานเมื่อการ์ด{EVENT_WHO[skill.trigger]}เป็น</span>
+          <select value={ev.cardType ?? "any"} onChange={e => setEv({ cardType: e.target.value as EventFilter["cardType"] })} className={small}>
+            {EVENT_TYPE_OPTIONS[skill.trigger].map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+          <span>ที่มี</span>
+          <select value={ev.match ?? "attr"} onChange={e => setEv({ match: e.target.value as "attr" | "name" })} className={small}>
+            <option value="attr">คุณสมบัติ</option><option value="name">ชื่อ</option>
+          </select>
+          <input value={ev.text ?? ""} onChange={e => setEv({ text: e.target.value })} placeholder="เช่น Dragon (ว่าง = ทุกใบ, หลายค่าคั่น ,)" className={`${sel} !py-0.5 text-xs w-56`} />
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <span className="font-bold text-amber-300">เงื่อนไขเพิ่มเติม</span>
+        <span className="text-slate-500">(ต้องครบทุกข้อสกิลนี้จึงทำงาน)</span>
+        <button type="button" onClick={() => setConds([...conds, { kind: "life", op: "gte", value: 1 }])} className="ml-auto px-2 py-0.5 bg-slate-800 hover:bg-slate-700 rounded">+ เพิ่มเงื่อนไข</button>
+      </div>
+      {conds.map((c, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-1.5 bg-slate-900/60 rounded px-1.5 py-1">
+          <select value={c.kind} onChange={e => upd(i, { kind: e.target.value as SkillCondKind, value: e.target.value === "myTurn" ? 1 : c.value })} className={small}>
+            {COND_KIND_LABELS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+          </select>
+          {c.kind === "fieldHas" && (<>
+            <select value={c.where ?? "own"} onChange={e => upd(i, { where: e.target.value as SkillCond["where"] })} className={small}>
+              <option value="own">สนามเรา</option><option value="opponent">สนามศัตรู</option><option value="any">ทั้งสองฝ่าย</option>
+            </select>
+            <select value={c.match ?? "attr"} onChange={e => upd(i, { match: e.target.value as "attr" | "name" })} className={small}>
+              <option value="attr">คุณสมบัติ</option><option value="name">ชื่อ</option>
+            </select>
+            <input value={c.text ?? ""} onChange={e => upd(i, { text: e.target.value })} placeholder="ข้อความ (ว่าง = ใบไหนก็ได้)" className={`${sel} !py-0.5 text-xs w-40`} />
+          </>)}
+          {c.kind !== "myTurn" && (
+            <select value={c.op ?? "gte"} onChange={e => upd(i, { op: e.target.value as SkillCond["op"] })} className={small}>
+              <option value="gte">≥ มากกว่าหรือเท่ากับ</option><option value="lte">≤ น้อยกว่าหรือเท่ากับ</option><option value="eq">= เท่ากับ</option>
+            </select>
+          )}
+          <input type="number" min={0} value={c.value} onChange={e => upd(i, { value: Math.max(0, parseInt(e.target.value) || 0) })} className={`${num} w-16 !py-0.5 text-xs`} />
+          <button type="button" onClick={() => setConds(conds.filter((_, j) => j !== i))} className="ml-auto p-1 bg-red-900 hover:bg-red-800 rounded"><Trash2 size={11} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function NullifyProofToggle({ skill, onChange }: { skill: AutoSkill; onChange: (s: AutoSkill) => void }) {
   return (
     <label className="flex items-center gap-2 text-xs text-slate-300 mb-2 cursor-pointer">

@@ -18,6 +18,10 @@ export type AutoTrigger =
   | "onBuddyCall"   // เมื่อลงสนามด้วย Buddy Call
   | "onTurnStart"   // ต้นเทิร์นของเรา
   | "onFinal"       // ใน Final Phase ของเรา
+  | "onOwnCast"     // เมื่อ "เรา" ร่ายเวท/Impact (การ์ดนี้ต้องอยู่บนสนามหรือเป็นการ์ด Set) — กรองชนิด/ชื่อ/คุณสมบัติของการ์ดที่ร่ายได้
+  | "onOppCast"     // เมื่อ "ศัตรู" ร่ายเวท/Impact (การ์ดนี้ต้องอยู่บนสนามของเรา)
+  | "onAllyCall"    // เมื่อเราลงมอนสเตอร์ "ใบอื่น" ลงสนาม — กรองชื่อ/คุณสมบัติได้
+  | "onAllyDestroyed" // เมื่อมอนสเตอร์ "ใบอื่น" ของเราถูกทำลาย — กรองชื่อ/คุณสมบัติได้
   | "continuous";   // สกิลถาวร (คีย์เวิร์ด เช่น Penetrate)
 
 export type AutoEffectType =
@@ -108,6 +112,10 @@ export const TRIGGER_LABELS: { value: AutoTrigger; label: string }[] = [
   { value: "onBuddyCall", label: "เมื่อลงสนามด้วย Buddy Call" },
   { value: "onTurnStart", label: "ต้นเทิร์นของเรา" },
   { value: "onFinal", label: "ใน Final Phase" },
+  { value: "onOwnCast", label: "เมื่อเราร่ายเวท/Impact (กรองคุณสมบัติได้)" },
+  { value: "onOppCast", label: "เมื่อศัตรูร่ายเวท/Impact" },
+  { value: "onAllyCall", label: "เมื่อเราลงมอนสเตอร์ใบอื่น (กรองได้)" },
+  { value: "onAllyDestroyed", label: "เมื่อมอนสเตอร์ใบอื่นของเราถูกทำลาย (กรองได้)" },
   { value: "continuous", label: "ถาวร (คีย์เวิร์ด)" },
 ];
 
@@ -284,7 +292,47 @@ export interface CounterCost {
   handToDrop?: number; // ทิ้งการ์ดในมือ N ใบลงสุสาน (ผู้เล่นเลือกใบที่ทิ้งตอนกดใช้)
 }
 
+// เงื่อนไขเพิ่มเติมของสกิล (ใช้ได้กับทุกทริกเกอร์ ต้องครบทุกข้อสกิลจึงทำงาน)
+export type SkillCondKind =
+  | "life" | "oppLife"        // Life ของเรา / ศัตรู
+  | "gauge" | "oppGauge"      // จำนวนการ์ดในเกจ
+  | "hand" | "oppHand"        // จำนวนการ์ดบนมือ
+  | "drop" | "oppDrop"        // จำนวนการ์ดในสุสาน
+  | "deck"                    // จำนวนการ์ดในเด็คของเรา
+  | "soul"                    // จำนวน Soul ของการ์ดใบนี้
+  | "monsters" | "oppMonsters" // จำนวนมอนสเตอร์บนสนาม
+  | "fieldHas"                // มีการ์ดที่ชื่อ/คุณสมบัติตรงอยู่บนสนาม (กี่ใบ ตาม op/value)
+  | "myTurn";                 // value 1 = เป็นเทิร์นของเรา · 0 = เป็นเทิร์นศัตรู
+export interface SkillCond {
+  kind: SkillCondKind;
+  op?: "gte" | "lte" | "eq";   // ค่าเริ่มต้น gte (มากกว่าหรือเท่ากับ)
+  value: number;
+  where?: "own" | "opponent" | "any";   // fieldHas: ตรวจสนามฝั่งไหน (ค่าเริ่มต้น own)
+  match?: "attr" | "name";              // fieldHas
+  text?: string;                        // fieldHas: ชื่อ/คุณสมบัติ (หลายค่าคั่น , = ตรงอย่างใดอย่างหนึ่ง)
+}
+export const COND_KIND_LABELS: { value: SkillCondKind; label: string }[] = [
+  { value: "life", label: "Life ของเรา" }, { value: "oppLife", label: "Life ของศัตรู" },
+  { value: "gauge", label: "เกจของเรา (ใบ)" }, { value: "oppGauge", label: "เกจของศัตรู (ใบ)" },
+  { value: "hand", label: "การ์ดบนมือของเรา" }, { value: "oppHand", label: "การ์ดบนมือของศัตรู" },
+  { value: "drop", label: "การ์ดในสุสานของเรา" }, { value: "oppDrop", label: "การ์ดในสุสานของศัตรู" },
+  { value: "deck", label: "การ์ดในเด็คของเรา" },
+  { value: "soul", label: "Soul ของการ์ดใบนี้" },
+  { value: "monsters", label: "มอนสเตอร์บนสนามของเรา" }, { value: "oppMonsters", label: "มอนสเตอร์บนสนามของศัตรู" },
+  { value: "fieldHas", label: "มีการ์ด (ชื่อ/คุณสมบัติ) บนสนาม" },
+  { value: "myTurn", label: "เทิร์นของใคร (1 = เรา, 0 = ศัตรู)" },
+];
+
+// ตัวกรอง "การ์ดที่เป็นเหตุการณ์" สำหรับทริกเกอร์ onOwnCast / onOppCast / onAllyCall / onAllyDestroyed
+export interface EventFilter {
+  cardType?: "any" | "Spell" | "Impact" | "Monster" | "Item"; // ชนิดการ์ดที่ร่าย/ลง (ค่าเริ่มต้น any)
+  match?: "attr" | "name";
+  text?: string;   // ชื่อ/คุณสมบัติที่ต้องมี (หลายค่าคั่น , = ตรงอย่างใดอย่างหนึ่ง) ว่าง = ไม่กรอง
+}
+
 export interface AutoSkill {
+  when?: SkillCond[];      // เงื่อนไขเพิ่มเติม: ต้องครบทุกข้อสกิลนี้จึงทำงาน (ไม่ใช้กับสกิลถาวร continuous)
+  event?: EventFilter;     // ตัวกรองการ์ดที่ทำให้ทริกเกอร์ (เฉพาะ onOwnCast / onOppCast / onAllyCall / onAllyDestroyed)
   grantedBy?: string;   // ชื่อการ์ดที่ให้สกิลนี้มา (ผ่าน Soul / เงื่อนไข) — ใส่โดยเกมตอนคำนวณ ไม่ต้องตั้งเอง
   trigger: AutoTrigger;
   effects: AutoEffect[];
