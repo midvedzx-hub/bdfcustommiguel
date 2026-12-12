@@ -1095,23 +1095,28 @@ function runSkills(
           const nm = (eff.refName ?? "").trim().toLowerCase();
           if (!nm) { log(g, `${card.name}: ยังไม่ได้ระบุชื่อการ์ดที่จะนำขึ้นมือ`); break; }
           const zone = eff.fromZone ?? "drop";
+          // โซนที่ค้นหา: fromZones (เลือกได้หลายที่ รวม “เกจ”) หรือค่าเดิม fromZone (สุสาน / เด็ค / สุสานแล้วเด็ค)
+          const zonesSel: CallZone[] = eff.fromZones && eff.fromZones.length
+            ? (["drop", "deck", "gauge"] as CallZone[]).filter(z => eff.fromZones!.includes(z as "drop" | "deck" | "gauge"))
+            : zone === "drop" ? ["drop"] : zone === "deck" ? ["deck"] : ["drop", "deck"];
+          const zoneLabel = zonesSel.map(z => ZONE_CALL_NAME[z]).join("หรือ");
           const pz = g[side];
           const want = Math.max(1, n);
           const got: string[] = [];
           let fromDeck = 0;
           {
             // มีให้เลือกมากกว่าจำนวนที่นำขึ้นมือได้ → ให้ผู้เล่นเลือกใบเอง (ไม่สุ่ม/ไม่หยิบอัตโนมัติ)
-            const probe = { side, cardId: card.id, kind: "Hand" as const, n: want, zones: (zone === "drop" ? ["drop"] : zone === "deck" ? ["deck"] : ["drop", "deck"]) as CallZone[], condMatch: "name" as const, condText: eff.refName, shuffle: zone !== "drop", usedDeck: false, holdSelf: isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id), cont: null };
+            const probe = { side, cardId: card.id, kind: "Hand" as const, n: want, zones: zonesSel, condMatch: "name" as const, condText: eff.refName, shuffle: zonesSel.includes("deck"), usedDeck: false, holdSelf: isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id), cont: null };
             const opts = zoneCallOptions(g, probe);
             if (opts.reduce((a, o) => a + o.count, 0) > want) {
               const restOfSkill = skill.effects.slice(ei + 1);
               const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
               g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
-              log(g, `${card.name}: ${nameOf(side)} เลือกการ์ด “${eff.refName?.trim()}” ${want} ใบจาก${zone === "drop" ? "สุสาน" : zone === "deck" ? "กองเด็ค" : "สุสานหรือกองเด็ค"} เพื่อนำขึ้นมือ`);
+              log(g, `${card.name}: ${nameOf(side)} เลือกการ์ด “${eff.refName?.trim()}” ${want} ใบจาก${zoneLabel} เพื่อนำขึ้นมือ`);
               return;
             }
           }
-          if (zone === "drop" || zone === "dropDeck") {
+          if (zonesSel.includes("drop")) {
             // เวทที่กำลังร่ายอยู่ในสุสานแล้ว แต่ไม่ใช่การ์ดในสุสานที่เก็บขึ้นมือได้
             const selfIdx = isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id) ? pz.dropZone.lastIndexOf(card.id) : -1;
             for (let i = pz.dropZone.length - 1; i >= 0 && got.length < want; i--) {
@@ -1119,15 +1124,22 @@ function runSkills(
               if (textHas(getCard(pz.dropZone[i])?.name, nm)) got.push(pz.dropZone.splice(i, 1)[0]);
             }
           }
-          if (zone === "deck" || zone === "dropDeck") {
+          if (zonesSel.includes("deck")) {
             for (let i = 0; i < pz.deck.length && got.length < want; ) {
               if (textHas(getCard(pz.deck[i])?.name, nm)) { got.push(pz.deck.splice(i, 1)[0]); fromDeck++; } else i++;
             }
             if (fromDeck > 0) shuffleInPlace(pz.deck); // ค้นเด็คแล้วสับเด็ค
           }
-          if (got.length === 0) { log(g, `${card.name}: ไม่พบการ์ด “${eff.refName?.trim()}” ใน${zone === "drop" ? "สุสาน" : zone === "deck" ? "กองเด็ค" : "สุสานหรือกองเด็ค"}`); break; }
+          let fromGauge = 0;
+          if (zonesSel.includes("gauge")) {
+            for (let i = pz.gaugePile.length - 1; i >= 0 && got.length < want; i--) {
+              if (textHas(getCard(pz.gaugePile[i])?.name, nm)) { got.push(pz.gaugePile.splice(i, 1)[0]); fromGauge++; }
+            }
+            if (fromGauge > 0) syncGauge(pz);
+          }
+          if (got.length === 0) { log(g, `${card.name}: ไม่พบการ์ด “${eff.refName?.trim()}” ใน${zoneLabel}`); break; }
           pz.hand.push(...got);
-          log(g, `${card.name}: นำ ${got.map(id => getCard(id)?.name ?? "การ์ด").join(", ")} ขึ้นมือ${fromDeck > 0 ? " (สับเด็ค)" : ""}`);
+          log(g, `${card.name}: นำ ${got.map(id => getCard(id)?.name ?? "การ์ด").join(", ")} ขึ้นมือ${fromDeck > 0 ? " (สับเด็ค)" : ""}${fromGauge > 0 ? ` (จากเกจ ${fromGauge} ใบ)` : ""}`);
           break;
         }
         case "endOppPhase": {
@@ -1391,7 +1403,9 @@ export function resolveFreeCall(state: GameState, side: Side, position: number |
 
 // ---- callFromZone: คอลมอนสเตอร์จากสุสาน/เด็คลงสนาม (ผู้เล่นเลือกใบและช่อง) ----
 type ZoneCallPending = NonNullable<GameState["pendingZoneCall"]>;
-const ZONE_CALL_NAME: Record<CallZone, string> = { drop: "สุสาน", deck: "เด็ค", hand: "มือ" };
+const ZONE_CALL_NAME: Record<CallZone, string> = { drop: "สุสาน", deck: "เด็ค", hand: "มือ", gauge: "เกจ" };
+// อาร์เรย์การ์ดของโซนที่ค้นหา/คอล (เกจ = gaugePile — ถ้าดึงการ์ดออกต้อง syncGauge)
+const zoneArrOf = (p: PlayerState, zone: CallZone): string[] => zone === "drop" ? p.dropZone : zone === "hand" ? p.hand : zone === "gauge" ? p.gaugePile : p.deck;
 export type ZoneCallOption = { from: CallZone; cardId: string; count: number; positions: number[] };
 // ตัวเลือกที่คอลได้ตอนนี้: มอนสเตอร์ที่ตรงเงื่อนไข (คุณสมบัติ/ชื่อ; คั่นหลายค่าด้วย , = ตรงอย่างใดอย่างหนึ่ง) และมีช่อง/Size พอ (ถ้าต้องจ่าย Call Cost ก็ต้องจ่ายไหว)
 export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" | "zones" | "condMatch" | "condText" | "pay" | "kind"> & Partial<Pick<ZoneCallPending, "typeFilter" | "holdSelf" | "cardId">>): ZoneCallOption[] {
@@ -1399,7 +1413,7 @@ export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" |
   const alts = splitAlts(pz.condText);
   const out: ZoneCallOption[] = [];
   (pz.zones ?? ["drop", "deck"]).forEach(zone => {
-    const ids = [...(zone === "drop" ? p.dropZone : zone === "hand" ? p.hand : p.deck)];
+    const ids = [...zoneArrOf(p, zone)];
     if (pz.kind === "Hand" && pz.holdSelf && zone === "drop") { const k = ids.lastIndexOf(pz.cardId); if (k >= 0) ids.splice(k, 1); } // เวทที่กำลังใช้ไม่นับเป็นใบที่เลือกได้
     const counts = new Map<string, number>();
     ids.forEach(id => counts.set(id, (counts.get(id) ?? 0) + 1));
@@ -1449,12 +1463,13 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: Call
     const card = getCard(pick.cardId)!;
     if (cur.kind === "Hand") {
       // เลือกการ์ดขึ้นมือ (ไม่สุ่ม — ผู้เล่นเลือกใบเอง)
-      const zoneArr = pick.from === "drop" ? p.dropZone : pick.from === "hand" ? p.hand : p.deck;
+      const zoneArr = zoneArrOf(p, pick.from);
       const selfAt = cur.holdSelf && pick.from === "drop" ? p.dropZone.lastIndexOf(cur.cardId) : -1;
       let at = -1;
       for (let i = 0; i < zoneArr.length; i++) if (zoneArr[i] === pick.cardId && i !== selfAt) { at = i; break; }
       if (at < 0) return { state, ok: false, msg: "การ์ดใบนี้ไม่อยู่ในโซนนั้นแล้ว" };
       zoneArr.splice(at, 1);
+      if (pick.from === "gauge") syncGauge(p);
       if (pick.from === "deck") cur.usedDeck = true;
       p.hand.push(pick.cardId);
       log(g, `${nameOf(side)} นำ ${card.name} จาก${ZONE_CALL_NAME[pick.from]}ขึ้นมือ${src ? ` — ${src.name}` : ""}`);
@@ -1465,8 +1480,9 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: Call
     const plan = isItem ? null : checkCall(g, side, card, pick.position);
     if (typeof plan === "string") return { state, ok: false, msg: plan };
     if (cur.pay) { const costErr = payCost(g, side, card); if (costErr) return { state, ok: false, msg: costErr }; }
-    const zone = pick.from === "drop" ? p.dropZone : pick.from === "hand" ? p.hand : p.deck;
+    const zone = zoneArrOf(p, pick.from);
     zone.splice(zone.indexOf(pick.cardId), 1);
+    if (pick.from === "gauge") syncGauge(p);
     if (pick.from === "deck") cur.usedDeck = true;
     if (isItem) {
       log(g, `${nameOf(side)} ติดตั้ง ${card.name} เพิ่มจาก${ZONE_CALL_NAME[pick.from]}${cur.pay ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${src ? ` — ${src.name}` : ""}`);

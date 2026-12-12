@@ -1,7 +1,7 @@
 export type CardType = "Monster" | "Spell" | "Item" | "Impact";
 
 // โซนที่ callFromZone คอลมอนสเตอร์ลงสนามได้: สุสาน / เด็ค / มือ
-export type CallZone = "drop" | "deck" | "hand";
+export type CallZone = "drop" | "deck" | "hand" | "gauge";
 
 export type AutoTrigger =
   | "onCall"        // เมื่อลงสนาม / ติดตั้ง
@@ -234,6 +234,7 @@ export interface AutoEffect {
   soulSrc?: "drop" | "deck" | "hand" | "handDrop";
   attackBy?: "opp" | "self";                       // requireAttacks: นับการโจมตีของใคร (ค่าเริ่มต้น opp = คู่แข่ง)
   reqZones?: ("field" | "hand" | "drop")[];        // requireOnField: ตรวจการ์ดที่กำหนดใน โซนไหนบ้าง (ไม่ใส่ = สนามอย่างเดียว) — เจอในโซนใดโซนหนึ่งก็ถือว่ามี
+  fromZones?: ("drop" | "deck" | "gauge")[];         // namedToHand: ค้นหาจากหลายโซนได้ (สุสาน / กองเด็ค / เกจ) — ถ้าตั้งค่านี้จะใช้แทน fromZone · ลำดับหยิบอัตโนมัติ: สุสาน → เด็ค → เกจ
   fromZone?: "drop" | "deck" | "dropDeck";          // namedToHand: เอาการ์ดจากสุสาน / กองเด็ค / ทั้งสองที่ (สุสานก่อน)               // chooseAddSoul: นำการ์ดจากสุสาน (drop) หรือบนกองเด็ค (deck)
   handOnly?: boolean;                      // handBuff: บัฟเฉพาะตอนอยู่บนมือ (ไม่คงบัฟหลังลงสนาม)
   includeSelf?: boolean;                   // เมื่อระบุ targetName: ให้การ์ดใบนี้ได้รับบัฟด้วย

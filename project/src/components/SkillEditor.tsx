@@ -161,7 +161,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
         return (
           <div className="basis-full flex flex-wrap items-center gap-2 text-xs text-slate-300 pl-1">
             <span>{isItemEff ? "ติดตั้งจาก:" : "คอลจาก:"}</span>
-            {([["drop", "สุสาน"], ["deck", "เด็ค"], ["hand", "มือ"]] as const).map(([z, label]) => (
+            {([["drop", "สุสาน"], ["deck", "เด็ค"], ["hand", "มือ"], ["gauge", "เกจ"]] as const).map(([z, label]) => (
               <button key={z} type="button" onClick={() => toggle(z)} className={`px-2 py-0.5 rounded-full border ${zones.includes(z) ? "bg-emerald-700 border-emerald-400 text-white" : "bg-slate-800 border-slate-600 text-slate-300"}`}>{zones.includes(z) ? "✔ " : ""}{label}</button>
             ))}
             <span className="basis-full" />
@@ -251,11 +251,17 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           <span>นำการ์ดชื่อ</span>
           <input value={eff.refName ?? ""} onChange={e => onChange({ ...eff, refName: e.target.value })} placeholder="ชื่อการ์ดที่จะนำขึ้นมือ (พิมพ์บางส่วนได้)" className={`${num} !py-0.5 text-xs w-64`} />
           <span>จาก</span>
-          <select value={eff.fromZone ?? "drop"} onChange={e => onChange({ ...eff, fromZone: e.target.value as "drop" | "deck" | "dropDeck" })} className={`${sel} !py-0.5 text-xs`}>
-            <option value="drop">สุสาน</option>
-            <option value="deck">กองเด็ค (ค้นแล้วสับเด็ค)</option>
-            <option value="dropDeck">สุสานก่อน ถ้าไม่พอค่อยกองเด็ค</option>
-          </select>
+          {(() => {
+            // เลือกได้หลายโซน (สุสาน / กองเด็ค / เกจ) — ค่าเดิม fromZone จะถูกแปลงเป็นรายการนี้ให้อัตโนมัติ
+            const cur: ("drop" | "deck" | "gauge")[] = eff.fromZones && eff.fromZones.length ? eff.fromZones : eff.fromZone === "deck" ? ["deck"] : eff.fromZone === "dropDeck" ? ["drop", "deck"] : ["drop"];
+            const tog = (z: "drop" | "deck" | "gauge") => {
+              const next = cur.includes(z) ? cur.filter(x => x !== z) : [...cur, z];
+              onChange({ ...eff, fromZone: undefined, fromZones: next.length ? next : cur });
+            };
+            return (["drop", "deck", "gauge"] as const).map(z => (
+              <button key={z} type="button" onClick={() => tog(z)} className={`px-2 py-0.5 rounded-full border ${cur.includes(z) ? "bg-emerald-700 border-emerald-400 text-white" : "bg-slate-800 border-slate-600 text-slate-300"}`}>{z === "drop" ? "สุสาน" : z === "deck" ? "กองเด็ค (ค้นแล้วสับเด็ค)" : "เกจ"}</button>
+            ));
+          })()}
           <span>ขึ้นมือ (จำนวนใบตามช่องค่า)</span>
           <p className="basis-full text-slate-500">ทำงานทันทีโดยไม่ต้องเลือก (ถ้ามีหลายใบที่ชื่อตรง เอาใบที่ลงสุสานล่าสุด / ใบบนสุดของเด็คก่อน) · อยากให้ทำเฉพาะตอนมีการ์ดบางใบ ให้วาง “เงื่อนไข: ถ้ามีการ์ดที่กำหนด…” ไว้ก่อนเอฟเฟกต์นี้ · เวทที่กำลังร่ายไม่ถูกนับเป็นการ์ดในสุสานที่เก็บขึ้นมือได้</p>
         </div>

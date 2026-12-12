@@ -68,12 +68,12 @@ export function effectText(e: AutoEffect): string {
     case "addSoul": return `นำการ์ดบนเด็ค ${v} ใบเข้า Soul ของการ์ดนี้`;
     case "removeSoul": return `ถอด Soul ${v} ใบของการ์ดนี้ลงสุสาน`;
     case "callFromZone": {
-      const zs = (e.callZones && e.callZones.length ? e.callZones : ["drop", "deck"]).map(z => (z === "drop" ? "สุสาน" : z === "hand" ? "มือ" : "เด็ค")).join("หรือ");
+      const zs = (e.callZones && e.callZones.length ? e.callZones : ["drop", "deck"]).map(z => (z === "drop" ? "สุสาน" : z === "hand" ? "มือ" : z === "gauge" ? "เกจ" : "เด็ค")).join("หรือ");
       const txt = (e.condText ?? "").trim();
       return `คอลมอนสเตอร์${txt ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${txt}” ` : ""}จาก${zs}ลงสนาม ${v} ตัว${e.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}${e.shuffleAfter && (!e.callZones || e.callZones.includes("deck")) ? " แล้วสับเด็ค" : ""}`;
     }
     case "equipItemFromZone": {
-      const zs = (e.callZones && e.callZones.length ? e.callZones : ["hand", "drop", "deck"]).map(z => (z === "drop" ? "สุสาน" : z === "hand" ? "มือ" : "เด็ค")).join("หรือ");
+      const zs = (e.callZones && e.callZones.length ? e.callZones : ["hand", "drop", "deck"]).map(z => (z === "drop" ? "สุสาน" : z === "hand" ? "มือ" : z === "gauge" ? "เกจ" : "เด็ค")).join("หรือ");
       const txt = (e.condText ?? "").trim();
       return `ติดตั้งไอเทม${txt ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${txt}” ` : ""}จาก${zs}เพิ่ม ${v} ใบ โดยไม่ทับไอเทมเดิม${e.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}`;
     }
@@ -102,8 +102,9 @@ export function effectText(e: AutoEffect): string {
     }
     case "namedToHand": {
       const nm = (e.refName ?? "").trim();
-      const z = e.fromZone === "deck" ? "กองเด็ค" : e.fromZone === "dropDeck" ? "สุสานหรือกองเด็ค" : "สุสาน";
-      return `นำการ์ด${nm ? ` “${nm}”` : "ที่กำหนด"} ${v} ใบจาก${z}ขึ้นมือ${e.fromZone === "deck" || e.fromZone === "dropDeck" ? " (ถ้าค้นจากเด็คจะสับเด็ค)" : ""}`;
+      const zs: string[] = e.fromZones && e.fromZones.length ? e.fromZones : e.fromZone === "deck" ? ["deck"] : e.fromZone === "dropDeck" ? ["drop", "deck"] : ["drop"];
+      const z = (["drop", "deck", "gauge"] as const).filter(x => zs.includes(x)).map(x => (x === "drop" ? "สุสาน" : x === "deck" ? "กองเด็ค" : "เกจ")).join("หรือ");
+      return `นำการ์ด${nm ? ` “${nm}”` : "ที่กำหนด"} ${v} ใบจาก${z}ขึ้นมือ${zs.includes("deck") ? " (ถ้าค้นจากเด็คจะสับเด็ค)" : ""}`;
     }
     case "chooseAddSoul": {
       const src = e.soulSrc === "deck" ? "บนกองเด็ค" : e.soulSrc === "hand" ? "มือ" : e.soulSrc === "handDrop" ? "มือหรือสุสาน" : "สุสาน";
@@ -331,6 +332,7 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "Soulguard", skill: { trigger: "continuous", effects: [{ type: "soulguard", value: 1 }] } },
   { label: "Lifelink 1 (ตายแล้วโดนดาเมจ)", skill: { trigger: "continuous", effects: [{ type: "lifelink", value: 1 }] } },
   { label: "ร่าย: ถ้ามีการ์ด X ในสนาม → เลือกการ์ดจากมือ/สุสานเข้า Soul 1", skill: { trigger: "onCast", effects: [{ type: "requireOnField", value: 1, refName: "" }, { type: "chooseAddSoul", value: 1, soulSrc: "handDrop" }] } },
+  { label: "ร่าย: นำการ์ด X จากเกจขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "namedToHand", value: 1, refName: "", fromZones: ["gauge"] }] } },
   { label: "ร่าย: นำการ์ด X จากสุสาน/เด็คขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "namedToHand", value: 1, refName: "", fromZone: "dropDeck" }] } },
   { label: "ร่าย: ถ้ามีการ์ด X (สนาม/มือ/สุสาน) → นำการ์ด X ขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "requireOnField", value: 1, refName: "", reqZones: ["field", "hand", "drop"] }, { type: "namedToHand", value: 1, refName: "", fromZone: "dropDeck" }] } },
   { label: "ต้นเทิร์น: สุสาน→Soul 1", skill: { trigger: "onTurnStart", effects: [{ type: "dropToSoul", value: 1 }] } },
