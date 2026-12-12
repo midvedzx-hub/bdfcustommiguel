@@ -1189,8 +1189,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   function whyBlocked(): string | undefined {
     if (game.winner) return undefined;
     if (!started) return "ยังเริ่มเกมไม่ได้: รอทั้งสองฝั่งเลือก Mulligan ก่อน";
-    if (myZoneCall) return "กำลังเลือกมอนสเตอร์ที่จะคอลจากสุสาน/เด็ค: เลือกให้เสร็จก่อน";
-    if (oppZoneCall) return "กำลังรอฝั่งตรงข้ามเลือกมอนสเตอร์ที่จะคอล";
+    if (myZoneCall) return myZoneCall.kind === "Hand" ? "กำลังเลือกการ์ดที่จะนำขึ้นมือ: เลือกให้เสร็จก่อน" : "กำลังเลือกมอนสเตอร์ที่จะคอลจากสุสาน/เด็ค: เลือกให้เสร็จก่อน";
+    if (oppZoneCall) return "กำลังรอฝั่งตรงข้ามเลือกการ์ด";
     if (myTargetPick) return myTargetPick.choice ? "กำลังเลือกความสามารถที่จะใช้: เลือกให้เสร็จก่อน" : "กำลังเลือกเป้าหมายมอนสเตอร์ศัตรู: เลือกให้เสร็จก่อน";
     if (oppTargetPick) return game.pendingTarget?.choice ? "กำลังรอฝั่งตรงข้ามเลือกความสามารถที่จะใช้" : "กำลังรอฝั่งตรงข้ามเลือกเป้าหมายมอนสเตอร์";
     if (mySoulPick) return mySoulPick.mode === "add" ? "กำลังเลือกการ์ดที่จะรับ Soul: เลือกให้เสร็จก่อน" : "กำลังเลือกการ์ดที่จะถอด Soul: เลือกให้เสร็จก่อน";
@@ -2007,8 +2007,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     return (
       <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4">
         <div className="bg-slate-900 text-slate-100 border-2 border-emerald-400 rounded-2xl p-5 max-w-3xl w-full max-h-[94vh] overflow-y-auto">
-          <h3 className="font-display text-xl font-bold text-emerald-300 mb-1">{pz.kind === "Item" ? "ติดตั้งไอเทมเพิ่ม" : "คอลมอนสเตอร์"}{cond}จาก{pz.zones.map(zname).join("หรือ")}{src ? ` — ${src.name}` : ""}</h3>
-          <p className="text-sm text-slate-300 mb-3">{pz.kind === "Item" ? `เลือกไอเทม แล้วกดติดตั้ง (ไม่ทับไอเทมเดิม · ติดตั้งได้อีกสูงสุด ${pz.n} ใบ · ` : `เลือกการ์ด แล้วเลือกช่องที่จะลง (คอลได้อีกสูงสุด ${pz.n} ตัว · `}{pz.pay ? "จ่าย Call Cost" : "ไม่ต้องจ่าย Call Cost"}){pz.zones.includes("deck") && pz.shuffle ? " · สับเด็คหลังค้นจากเด็ค" : ""}</p>
+          <h3 className="font-display text-xl font-bold text-emerald-300 mb-1">{pz.kind === "Item" ? "ติดตั้งไอเทมเพิ่ม" : pz.kind === "Hand" ? "เลือกการ์ดขึ้นมือ" : "คอลมอนสเตอร์"}{pz.kind === "Hand" && pz.typeFilter && pz.typeFilter !== "any" ? ` (${pz.typeFilter})` : ""}{cond}จาก{pz.zones.map(zname).join("หรือ")}{src ? ` — ${src.name}` : ""}</h3>
+          <p className="text-sm text-slate-300 mb-3">{pz.kind === "Hand" ? `เลือกการ์ดที่จะนำขึ้นมือ แล้วกดยืนยัน (นำขึ้นมือได้อีกสูงสุด ${pz.n} ใบ · เลือกเองได้ ไม่สุ่ม)` : pz.kind === "Item" ? `เลือกไอเทม แล้วกดติดตั้ง (ไม่ทับไอเทมเดิม · ติดตั้งได้อีกสูงสุด ${pz.n} ใบ · ` : `เลือกการ์ด แล้วเลือกช่องที่จะลง (คอลได้อีกสูงสุด ${pz.n} ตัว · `}{pz.pay ? "จ่าย Call Cost" : "ไม่ต้องจ่าย Call Cost"}){pz.zones.includes("deck") && pz.shuffle ? " · สับเด็คหลังค้นจากเด็ค" : ""}</p>
           <div className="flex flex-wrap gap-3 justify-center mb-4">
             {opts.map(o => {
               const c = cardOf(o.cardId);
@@ -2023,13 +2023,15 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             })}
           </div>
           <div className="flex flex-wrap gap-2 mb-2">
-            {selOpt
+            {selOpt && pz.kind === "Hand"
+              ? <button onClick={() => act("นำขึ้นมือไม่ได้", st => resolveZoneCall(st, mySide, { from: selOpt.from, cardId: selOpt.cardId, position: 0 }))} className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold">นำ {cardOf(selOpt.cardId)?.name ?? "การ์ด"} ขึ้นมือ</button>
+              : selOpt
               ? selOpt.positions.map(pos => (
                   <button key={pos} onClick={() => act(pz.kind === "Item" ? "ติดตั้งไม่ได้" : "คอลไม่ได้", st => resolveZoneCall(st, mySide, { from: selOpt.from, cardId: selOpt.cardId, position: pos }))} className="flex-1 py-2.5 bg-emerald-600 hover:bg-emerald-500 rounded-xl font-bold">{pz.kind === "Item" ? "ติดตั้งไอเทมใบนี้" : `Call ช่อง${POSITION_NAMES[pos]}`}</button>
                 ))
               : <div className="flex-1 text-center text-sm text-slate-400 py-2.5">เลือกการ์ดด้านบนก่อน</div>}
           </div>
-          <button onClick={() => act("ผิดพลาด", st => resolveZoneCall(st, mySide, null))} className="w-full py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ไม่คอล / จบการเลือก</button>
+          <button onClick={() => act("ผิดพลาด", st => resolveZoneCall(st, mySide, null))} className="w-full py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">{pz.kind === "Hand" ? "ไม่หยิบ / จบการเลือก" : "ไม่คอล / จบการเลือก"}</button>
         </div>
       </div>
     );
@@ -3126,7 +3128,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       {renderZoneCallModal()}
       {mode === "multiplayer" && <ChatPanel messages={chat} peerName={peerName || "เพื่อน"} myName={myName || "คุณ"} onSend={sendChat} />}
       {oppZoneCall && !game.winner && (
-        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[44] panel !rounded-2xl px-4 py-2 text-sm text-emerald-200 border-emerald-500/50">ศัตรูกำลังเลือกมอนสเตอร์ที่จะคอลลงสนาม...</div>
+        <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[44] panel !rounded-2xl px-4 py-2 text-sm text-emerald-200 border-emerald-500/50">ศัตรูกำลังเลือกการ์ด...</div>
       )}
       {flagInfo && <FlagInfoDialog flag={flagInfo} buddies={(flagInfo.buddyIds ?? []).map(id => cardOf(id)).filter((c): c is Card => !!c)} onClose={() => setFlagInfo(null)} />}
       {renderSoulCallModal()}

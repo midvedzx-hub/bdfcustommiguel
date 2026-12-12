@@ -733,6 +733,18 @@ function runSkills(
           break;
         }
         case "recoverFromDrop": {
+          {
+            // มีตัวเลือกมากกว่าจำนวนที่เก็บได้ → ให้ผู้เล่นเลือกใบเอง (เดิมหยิบใบล่าสุดให้อัตโนมัติ)
+            const probe = { side, cardId: card.id, kind: "Hand" as const, n: Math.max(1, n), zones: ["drop"] as CallZone[], typeFilter: eff.filter, shuffle: false, usedDeck: false, holdSelf: isCastLike(card) && !ctx.fc && !g[side].setZone.includes(card.id), cont: null };
+            const opts = zoneCallOptions(g, probe);
+            if (opts.reduce((a, o) => a + o.count, 0) > Math.max(1, n)) {
+              const restOfSkill = skill.effects.slice(ei + 1);
+              const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+              g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
+              log(g, `${card.name}: ${nameOf(side)} เลือกการ์ดจากสุสาน ${Math.max(1, n)} ใบเพื่อนำขึ้นมือ`);
+              return;
+            }
+          }
           const got = pickFromDrop(g, side, n, eff.filter);
           g[side].hand.push(...got);
           log(g, `${card.name} เก็บการ์ดจากสุสานขึ้นมือ ${got.length} ใบ`);
@@ -938,6 +950,18 @@ function runSkills(
           const want = Math.max(1, n);
           const got: string[] = [];
           let fromDeck = 0;
+          {
+            // มีให้เลือกมากกว่าจำนวนที่นำขึ้นมือได้ → ให้ผู้เล่นเลือกใบเอง (ไม่สุ่ม/ไม่หยิบอัตโนมัติ)
+            const probe = { side, cardId: card.id, kind: "Hand" as const, n: want, zones: (zone === "drop" ? ["drop"] : zone === "deck" ? ["deck"] : ["drop", "deck"]) as CallZone[], condMatch: "name" as const, condText: eff.refName, shuffle: zone !== "drop", usedDeck: false, holdSelf: isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id), cont: null };
+            const opts = zoneCallOptions(g, probe);
+            if (opts.reduce((a, o) => a + o.count, 0) > want) {
+              const restOfSkill = skill.effects.slice(ei + 1);
+              const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill }] : []), ...skills.slice(si + 1)];
+              g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
+              log(g, `${card.name}: ${nameOf(side)} เลือกการ์ด “${eff.refName?.trim()}” ${want} ใบจาก${zone === "drop" ? "สุสาน" : zone === "deck" ? "กองเด็ค" : "สุสานหรือกองเด็ค"} เพื่อนำขึ้นมือ`);
+              return;
+            }
+          }
           if (zone === "drop" || zone === "dropDeck") {
             // เวทที่กำลังร่ายอยู่ในสุสานแล้ว แต่ไม่ใช่การ์ดในสุสานที่เก็บขึ้นมือได้
             const selfIdx = isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id) ? pz.dropZone.lastIndexOf(card.id) : -1;
@@ -1204,16 +1228,24 @@ type ZoneCallPending = NonNullable<GameState["pendingZoneCall"]>;
 const ZONE_CALL_NAME: Record<CallZone, string> = { drop: "สุสาน", deck: "เด็ค", hand: "มือ" };
 export type ZoneCallOption = { from: CallZone; cardId: string; count: number; positions: number[] };
 // ตัวเลือกที่คอลได้ตอนนี้: มอนสเตอร์ที่ตรงเงื่อนไข (คุณสมบัติ/ชื่อ; คั่นหลายค่าด้วย , = ตรงอย่างใดอย่างหนึ่ง) และมีช่อง/Size พอ (ถ้าต้องจ่าย Call Cost ก็ต้องจ่ายไหว)
-export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" | "zones" | "condMatch" | "condText" | "pay" | "kind">): ZoneCallOption[] {
+export function zoneCallOptions(g: GameState, pz: Pick<ZoneCallPending, "side" | "zones" | "condMatch" | "condText" | "pay" | "kind"> & Partial<Pick<ZoneCallPending, "typeFilter" | "holdSelf" | "cardId">>): ZoneCallOption[] {
   const p = g[pz.side];
   const alts = splitAlts(pz.condText);
   const out: ZoneCallOption[] = [];
   (pz.zones ?? ["drop", "deck"]).forEach(zone => {
-    const ids = zone === "drop" ? p.dropZone : zone === "hand" ? p.hand : p.deck;
+    const ids = [...(zone === "drop" ? p.dropZone : zone === "hand" ? p.hand : p.deck)];
+    if (pz.kind === "Hand" && pz.holdSelf && zone === "drop") { const k = ids.lastIndexOf(pz.cardId); if (k >= 0) ids.splice(k, 1); } // เวทที่กำลังใช้ไม่นับเป็นใบที่เลือกได้
     const counts = new Map<string, number>();
     ids.forEach(id => counts.set(id, (counts.get(id) ?? 0) + 1));
     counts.forEach((count, id) => {
       const c = getCard(id);
+      if (pz.kind === "Hand") {
+        // นำขึ้นมือ: ไม่จำกัดชนิดการ์ด (กรองด้วย typeFilter / ชื่อ) ไม่มีช่อง ไม่จ่าย Call Cost
+        if (!c || !matchesType(c, pz.typeFilter)) return;
+        if (alts.length > 0 && !alts.some(a => altHas(c.name, a))) return;
+        out.push({ from: zone, cardId: id, count, positions: [0] });
+        return;
+      }
       if (!c || c.type !== (pz.kind === "Item" ? "Item" : "Monster")) return;
       if (alts.length > 0 && !alts.some(a => (pz.condMatch === "name" ? altHas(c.name, a) : altHas(c.attribute, a)))) return;
       if (pz.pay && costProblem(g, pz.side, c)) return;
@@ -1242,13 +1274,27 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: Call
   const src = getCard(cur.cardId);
   let done = false;
   if (pick === null) {
-    log(g, `${nameOf(side)} เลือกไม่${cur.kind === "Item" ? "ติดตั้งไอเทม" : "คอลมอนสเตอร์"}เพิ่ม${src ? ` (${src.name})` : ""}`);
+    log(g, `${nameOf(side)} เลือกไม่${cur.kind === "Item" ? "ติดตั้งไอเทม" : cur.kind === "Hand" ? "นำการ์ดขึ้นมือ" : "คอลมอนสเตอร์"}เพิ่ม${src ? ` (${src.name})` : ""}`);
     done = true;
   } else {
     const opt = zoneCallOptions(g, cur).find(o => o.from === pick.from && o.cardId === pick.cardId);
     if (!opt) return { state, ok: false, msg: "คอลการ์ดใบนี้ไม่ได้ (ไม่ตรงเงื่อนไข ไม่อยู่ในโซนนั้นแล้ว หรือไม่มีช่อง/Size พอ)" };
     if (!opt.positions.includes(pick.position)) return { state, ok: false, msg: "ช่องที่เลือกลงไม่ได้ (มีมอนสเตอร์อยู่แล้วหรือ Size เกิน)" };
     const card = getCard(pick.cardId)!;
+    if (cur.kind === "Hand") {
+      // เลือกการ์ดขึ้นมือ (ไม่สุ่ม — ผู้เล่นเลือกใบเอง)
+      const zoneArr = pick.from === "drop" ? p.dropZone : pick.from === "hand" ? p.hand : p.deck;
+      const selfAt = cur.holdSelf && pick.from === "drop" ? p.dropZone.lastIndexOf(cur.cardId) : -1;
+      let at = -1;
+      for (let i = 0; i < zoneArr.length; i++) if (zoneArr[i] === pick.cardId && i !== selfAt) { at = i; break; }
+      if (at < 0) return { state, ok: false, msg: "การ์ดใบนี้ไม่อยู่ในโซนนั้นแล้ว" };
+      zoneArr.splice(at, 1);
+      if (pick.from === "deck") cur.usedDeck = true;
+      p.hand.push(pick.cardId);
+      log(g, `${nameOf(side)} นำ ${card.name} จาก${ZONE_CALL_NAME[pick.from]}ขึ้นมือ${src ? ` — ${src.name}` : ""}`);
+      cur.n -= 1;
+      if (cur.n <= 0 || zoneCallOptions(g, cur).length === 0) done = true;
+    } else {
     const isItem = cur.kind === "Item";
     const plan = isItem ? null : checkCall(g, side, card, pick.position);
     if (typeof plan === "string") return { state, ok: false, msg: plan };
@@ -1267,6 +1313,7 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: Call
     }
     cur.n -= 1;
     if (cur.n <= 0 || zoneCallOptions(g, cur).length === 0) done = true;
+    }
   }
   if (done) {
     if (cur.usedDeck && cur.shuffle) { shuffleInPlace(p.deck); fx(g, { k: "shuffle", side }); log(g, `${nameOf(side)} สับเด็คหลังค้นการ์ด`); }
@@ -1278,7 +1325,7 @@ export function resolveZoneCall(state: GameState, side: Side, pick: { from: Call
     if (cur.resumeCounter && !g.pendingZoneCall && !g.pendingTarget && !g.pendingLook && !g.pendingSoul) afterCounter(g, side);
   }
   recalcAuras(g);
-  return { state: g, ok: true, msg: pick ? (cur.kind === "Item" ? "ติดตั้งไอเทมสำเร็จ" : "คอลมอนสเตอร์สำเร็จ") : (cur.kind === "Item" ? "ไม่ติดตั้ง" : "ไม่คอล") };
+  return { state: g, ok: true, msg: pick ? (cur.kind === "Item" ? "ติดตั้งไอเทมสำเร็จ" : cur.kind === "Hand" ? "นำการ์ดขึ้นมือ" : "คอลมอนสเตอร์สำเร็จ") : (cur.kind === "Item" ? "ไม่ติดตั้ง" : cur.kind === "Hand" ? "ไม่หยิบ" : "ไม่คอล") };
 }
 
 export function createInitialState(

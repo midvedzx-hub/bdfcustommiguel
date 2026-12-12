@@ -523,7 +523,8 @@ export interface GameState {
   pendingLook?: PendingLook | null; // รอผู้เล่นเลือกการ์ดหลังดูกอง
   pendingZoneCall?: {                   // รอผู้เล่นเลือกมอนสเตอร์จากสุสาน/เด็คเพื่อคอลลงสนาม (callFromZone)
     side: "host" | "guest"; cardId: string; n: number; zones: CallZone[];
-    kind?: "Monster" | "Item"; // Item = เลือกไอเทมมาติดตั้งเพิ่ม (equipItemFromZone) · ไม่ระบุ = มอนสเตอร์ (callFromZone)
+    kind?: "Monster" | "Item" | "Hand"; // Item = เลือกไอเทมมาติดตั้งเพิ่ม (equipItemFromZone) · Hand = เลือกการ์ดจากสุสาน/เด็คขึ้นมือ (namedToHand / recoverFromDrop) · ไม่ระบุ = มอนสเตอร์ (callFromZone)
+    typeFilter?: string; holdSelf?: boolean; // Hand: กรองชนิดการ์ด (Monster/Spell/Item/Impact) · holdSelf = เวทที่กำลังใช้อยู่ในสุสานแล้ว ไม่นับเป็นใบที่เลือกได้
     condMatch?: "attr" | "name"; condText?: string; pay?: boolean; shuffle?: boolean; usedDeck?: boolean;
     cont: { skills: AutoSkill[]; fcUid?: string } | null; resumeCounter?: boolean;
   } | null;
