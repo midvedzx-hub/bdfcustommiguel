@@ -77,6 +77,8 @@ export function effectText(e: AutoEffect): string {
       const txt = (e.condText ?? "").trim();
       return `ติดตั้งไอเทม${txt ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${txt}” ` : ""}จาก${zs}เพิ่ม ${v} ใบ โดยไม่ทับไอเทมเดิม${e.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}`;
     }
+    case "damageShield": return `ขณะการ์ดนี้อยู่ในสนาม ความเสียหายที่เราได้รับลดลง ${v} หน่วย (ต่อครั้ง)`;
+    case "sweepAttack": return `ตอนโจมตี การ์ดนี้โจมตีมอนสเตอร์ทุกใบในสนามศัตรู (ทีละใบ) และโจมตีผู้เล่นศัตรูด้วย${e.requireLink ? " — ทำงานเฉพาะตอน Link Attack" : ""}`;
     case "extraItemSlot": return `ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น ${v} ช่อง (ติดตั้งไอเทมได้ ${v + 1} ใบโดยไม่ทับของเดิม)`;
     case "dropCallFree": {
       const w = e.dropCallTurns === "mine" ? "ตอนเริ่มเทิร์นของเรา" : e.dropCallTurns === "opp" ? "ตอนเริ่มเทิร์นของศัตรู" : "ตอนเริ่มเทิร์นของทุกฝ่าย";

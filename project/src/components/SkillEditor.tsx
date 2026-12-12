@@ -76,7 +76,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           <label className="flex items-center gap-1 text-xs text-slate-300"><input type="checkbox" checked={!!eff.shuffleAfter} onChange={e => onChange({ ...eff, shuffleAfter: e.target.checked || undefined })} /> สับเด็คหลังใส่</label>
         </>
       )}
-      {eff.type !== "condBuff" && eff.type !== "handBuff" && eff.type !== "selfToSoul" && eff.type !== "soulGrant" && eff.type !== "soulCond" && eff.type !== "destroyWeaker" && eff.type !== "callSelf" && eff.type !== "nullifyProofSelf" && eff.type !== "shuffleDeck" && !(eff.type === "dropToDeckBottom" && eff.allCards) && <input type="number" min={1} title={EFFECT_LABELS.find(x => x.value === eff.type)?.hint} value={eff.value} onChange={e => onChange({ ...eff, value: parseInt(e.target.value) || 1 })} className={`${num} w-16`} />}
+      {eff.type !== "condBuff" && eff.type !== "handBuff" && eff.type !== "selfToSoul" && eff.type !== "soulGrant" && eff.type !== "soulCond" && eff.type !== "destroyWeaker" && eff.type !== "callSelf" && eff.type !== "sweepAttack" && eff.type !== "nullifyProofSelf" && eff.type !== "shuffleDeck" && !(eff.type === "dropToDeckBottom" && eff.allCards) && <input type="number" min={1} title={EFFECT_LABELS.find(x => x.value === eff.type)?.hint} value={eff.value} onChange={e => onChange({ ...eff, value: parseInt(e.target.value) || 1 })} className={`${num} w-16`} />}
       <button onClick={onRemove} className="p-1 bg-red-900 hover:bg-red-800 rounded-lg"><Trash2 size={12} /></button>
       {(eff.type === "nullifyOpponentMonster" || eff.type === "restOpponent") && (
         <label className="basis-full flex items-center gap-1.5 text-xs text-slate-300 pl-1 cursor-pointer">
@@ -169,6 +169,18 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
       })()}
       {eff.type === "equipItemFromZone" && (
         <p className="basis-full text-xs text-slate-500 pl-1">ผู้เล่นเลือกไอเทมจากโซนที่ระบุ ติดตั้งเพิ่ม <b>โดยไม่ทับไอเทมเดิม</b> (ใส่เกินจำนวนช่องไอเทมก็ได้) · เลือกไม่ติดตั้งได้ · ตัวเลขด้านบน = ติดตั้งได้สูงสุดกี่ใบ · ไอเทมที่มีการ์ดเงื่อนไข (callRequires) ต้องมีการ์ดนั้นบนสนามครบ</p>
+      )}
+      {eff.type === "damageShield" && (
+        <p className="basis-full text-xs text-slate-500 pl-1 leading-relaxed">ใช้กับสกิลแบบ “ถาวร” · ตัวเลขด้านบน = ลดกี่หน่วย <b>ต่อดาเมจ 1 ครั้ง</b> ที่ผู้เล่นเราได้รับ (การโจมตีที่โดนตัวผู้เล่น, Penetrate, ดาเมจตรงจากเวท/ความสามารถของศัตรู) · มีผลตราบที่การ์ดนี้อยู่ในสนามของเราและไม่ถูก Nullify · หลายใบลดซ้อนกันได้ และรวมกับ Counter “ลดความเสียหาย” ได้ · ไม่ลดค่าที่เราจ่าย Life เองเป็นค่าใช้จ่าย · ลดต่ำสุดถึง 0</p>
+      )}
+      {eff.type === "sweepAttack" && (
+        <div className="basis-full flex flex-wrap items-center gap-3 text-xs text-slate-300 pl-1">
+          <label className="flex items-center gap-1.5 cursor-pointer">
+            <input type="checkbox" checked={!!eff.requireLink} onChange={e => onChange({ ...eff, requireLink: e.target.checked || undefined })} />
+            ต้อง Link Attack เท่านั้น (การ์ดนี้ต้องร่วมโจมตีกับการ์ดอื่นจึงจะโจมตีทั้งสนาม)
+          </label>
+          <p className="basis-full text-slate-500 leading-relaxed">ใช้กับสกิลแบบ “ถาวร” · ตอนการ์ดนี้โจมตี จะต่อสู้กับ <b>มอนสเตอร์ทุกใบในสนามศัตรู</b> ทีละใบ (ช่องกลาง → ซ้าย → ขวา: Power ≥ Defense = ทำลาย) แล้ว <b>โจมตีผู้เล่นศัตรูด้วย</b> (ไอเทมของศัตรูป้องกันได้ตามปกติ) · ไม่ต้องทำลายช่องกลางก่อน · ถ้าผู้โจมตีถูกทำลายกลางทางจะไม่ถึงตัวผู้เล่น · ถ้าไม่ติ๊ก “ต้อง Link Attack” โจมตีเดี่ยวก็ทำงาน · ถ้ามีผู้ร่วม Link Attack ใบใดใบหนึ่งมีความสามารถนี้ ทั้งกลุ่มจะโจมตีทั้งสนาม (ใช้ Power/Critical รวม)</p>
+        </div>
       )}
       {eff.type === "extraItemSlot" && (
         <p className="basis-full text-xs text-slate-500 pl-1">ใช้กับสกิลแบบ “ถาวร” · ตัวเลขด้านบน = เพิ่มกี่ช่อง (ปกติมี 1 ช่อง) ตราบที่การ์ดใบนี้อยู่ในสนามและไม่ถูก Nullify · ติดตั้งไอเทมจากมือจะ <b>เพิ่มเข้าไปโดยไม่ทับของเดิม</b> จนเต็มช่อง แล้วจึงแทนที่ไอเทมหลักตามปกติ · ไอเทมเกินช่อง (เช่น เพราะการ์ดตัวให้ช่องออกจากสนาม) ยังอยู่ต่อได้ แต่ติดตั้งเพิ่มจากมือไม่ได้จนกว่าจะมีช่องว่าง</p>

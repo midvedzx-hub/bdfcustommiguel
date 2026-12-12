@@ -650,8 +650,9 @@ function runSkills(
         case "addGauge": mCharge(g, side, n); break;
         case "addLife": mLife(g, side, n); break;
         case "reduceLife": {
-          const cut = g.spellReduce && g.spellReduce.side === opp ? Math.min(n, g.spellReduce.by) : 0;
-          if (cut > 0) log(g, `Counter ลดดาเมจจาก ${card.name}: ${n} → ${n - cut}`);
+          const counterCut = g.spellReduce && g.spellReduce.side === opp ? g.spellReduce.by : 0;
+          const cut = Math.min(n, counterCut + damageCutOf(g, opp)); // Counter ลดดาเมจ + ความสามารถถาวรของฝั่งผู้รับ
+          if (cut > 0) log(g, `ลดดาเมจจาก ${card.name}: ${n} → ${n - cut}${counterCut > 0 && damageCutOf(g, opp) > 0 ? " (Counter + ความสามารถถาวร)" : counterCut > 0 ? " (Counter)" : " (ความสามารถถาวร)"}`);
           if (n - cut <= 0) { log(g, `${card.name} ทำดาเมจตรงไม่ได้ — ถูกลดเหลือ 0`); break; }
           log(g, `${card.name} ทำดาเมจตรง ${n - cut}`);
           mLife(g, opp, -(n - cut));
@@ -708,9 +709,10 @@ function runSkills(
           });
           const perKill = Math.max(0, Math.floor(eff.lifePerKill ?? 0));
           if (perKill > 0 && destroyed > 0 && !g.winner) {
-            const dmg = perKill * destroyed;
-            log(g, `${card.name}: ทำลายได้จริง ${destroyed} ใบ × ${perKill} → ยิงดาเมจตรง ${dmg} ใส่ผู้เล่นศัตรู`);
-            mLife(g, opp, -dmg);
+            const dmgFull = perKill * destroyed;
+            const dmg = Math.max(0, dmgFull - damageCutOf(g, opp));
+            log(g, `${card.name}: ทำลายได้จริง ${destroyed} ใบ × ${perKill} → ยิงดาเมจตรง ${dmgFull} ใส่ผู้เล่นศัตรู${dmg !== dmgFull ? ` → ลดเหลือ ${dmg} (ความสามารถถาวรของศัตรู)` : ""}`);
+            if (dmg > 0) mLife(g, opp, -dmg);
           } else if (perKill > 0 && destroyed === 0) {
             log(g, `${card.name}: ไม่มีการ์ดถูกทำลาย จึงไม่ยิงดาเมจ`);
           }
@@ -2454,6 +2456,33 @@ export function setCard(state: GameState, side: Side, handIndex: number): Result
 /* ------------------------------------------------------------------ */
 /* Battle                                                              */
 /* ------------------------------------------------------------------ */
+// ผู้โจมตี (หรือกลุ่ม Link) มีความสามารถ "โจมตีทุกใบในสนามและผู้เล่น" ที่ทำงานอยู่ไหม (requireLink = ต้องเป็น Link Attack ถึงจะทำงาน)
+// ความเสียหายที่ side ได้รับต่อครั้งถูกลดลงเท่าไรจากความสามารถถาวร "damageShield" ของการ์ดบนสนาม (ที่ยังไม่ถูก Nullify) — รวมทุกใบ
+// ใช้กับดาเมจใส่ผู้เล่น: การโจมตี, Penetrate, ดาเมจตรงจากเวท/ความสามารถ — ไม่ใช้กับการจ่าย Life เป็นค่าใช้จ่ายของตัวเอง
+export function damageCutOf(g: GameState, side: Side): number {
+  let n = 0;
+  fieldCardsOf(g[side]).forEach(fc => {
+    const c = cardOfFc(fc);
+    if (!c) return;
+    [...(c.autoSkills ?? []), ...(fc.grantedSkills ?? []), ...(fc.tempGrantedSkills ?? [])].forEach(sk => {
+      if (sk.trigger !== "continuous" || !skillWorks(fc, sk)) return;
+      sk.effects.forEach(e => { if (e.type === "damageShield") n += Math.max(0, Math.floor(e.value || 0)); });
+    });
+  });
+  return n;
+}
+export function attackSweeps(state: GameState, side: Side, uids: string[]): boolean {
+  const me = state[side];
+  const group = [...new Set(uids)];
+  return group.some(u => {
+    const fc = findFc(me, u);
+    const c = fc ? cardOfFc(fc) : undefined;
+    if (!fc || !c) return false;
+    return [...(c.autoSkills ?? []), ...(fc.grantedSkills ?? []), ...(fc.tempGrantedSkills ?? [])].some(sk =>
+      sk.trigger === "continuous" && skillWorks(fc, sk) &&
+      sk.effects.some(e => e.type === "sweepAttack" && (!e.requireLink || group.length > 1)));
+  });
+}
 export function legalTargets(state: GameState, side: Side, attackerUid: string, linkUids: string[] = []): AttackTarget[] {
   const me = state[side];
   const foe = state[other(side)];
@@ -2465,7 +2494,7 @@ export function legalTargets(state: GameState, side: Side, attackerUid: string, 
   });
   const targets: AttackTarget[] = foe.monsters.map(m => ({ kind: "monster", position: m.position }));
   const centerBlocked = foe.monsters.some(m => m.position === 1);
-  if (!centerBlocked || ignore) targets.push({ kind: "fighter" });
+  if (!centerBlocked || ignore || attackSweeps(state, side, uids)) targets.push({ kind: "fighter" }); // โจมตีทั้งสนาม: ไม่ต้องทำลายช่องกลางก่อน
   return targets;
 }
 
@@ -2517,13 +2546,14 @@ export function declareAttack(
   // ผู้โจมตีทุกตัว Rest ตอนประกาศโจมตี (กลับมา Stand ตอนจบการต่อสู้ ถ้ายังโจมตีได้อีก)
   fcs.forEach(fc => { fc.attacks++; fc.state = "rest"; });
   g.attacksThisTurn++;
-  const label = chosen.kind === "fighter" ? "ผู้เล่น" : `มอนสเตอร์ช่อง${POSITION_NAMES[chosen.position]}`;
+  const sweep = attackSweeps(g, side, uids);
+  const label = sweep ? "มอนสเตอร์ทุกใบในสนามและผู้เล่น" : chosen.kind === "fighter" ? "ผู้เล่น" : `มอนสเตอร์ช่อง${POSITION_NAMES[chosen.position]}`;
   const names = fcs.map(f => cardOfFc(f)!.name).join(" + ");
   log(g, `${fcs.length > 1 ? "⚔ Link Attack! " : "⚔ "}${names} โจมตี${label}!`);
   // เอฟเฟกต์ "เมื่อโจมตี" ของผู้โจมตีจะทำงานหลังจังหวะ Counter (ใน resolveBattle) เพื่อให้ฝั่งป้องกันมีโอกาสใช้ Counter ก่อน
   void leadCard;
 
-  g.battle = { attackerSide: side, attackerUid: lead.uid, linkUids: uids, target: chosen, negated: false };
+  g.battle = { attackerSide: side, attackerUid: lead.uid, linkUids: uids, target: chosen, negated: false, ...(sweep ? { sweep: true } : {}) };
   fx(g, { k: "attack", side, uids, units: fcs.map(f => ({ uid: f.uid, cardId: f.cardId, pos: posOf(g, side, f) })), target: chosen });
 
   if (g.rules.enableCounter && counterOptions(g, oppSide).length > 0) {
@@ -3258,17 +3288,12 @@ function resolveBattle(g: GameState) {
   const penetrate = parts.some(x => hasKeyword(x.card, "penetrate"));
   const chosen = b.target;
   // Counter "ลดความเสียหาย": ผู้ป้องกันได้รับดาเมจ (Critical รวม) น้อยลง — ใช้กับดาเมจใส่ผู้เล่นทั้งแบบปกติและ Penetrate
-  const cutBy = Math.max(0, b.reduceBy ?? 0);
+  const cutBy = Math.max(0, b.reduceBy ?? 0) + damageCutOf(g, oppSide); // Counter ลดความเสียหาย + ความสามารถถาวร damageShield ของผู้ป้องกัน
   const dmgAfter = (full: number) => Math.max(0, full - cutBy);
   const linkNote = parts.length > 1 ? ` (Link Attack รวม Power ${total.power} / Critical ${total.critical})` : "";
 
-  if (chosen.kind === "monster") {
-    const tgt = foe.monsters.find(m => m.position === chosen.position);
-    if (!tgt) {
-      log(g, "เป้าหมายหายไปแล้ว การโจมตีไม่เกิดผล");
-      finish();
-      return;
-    }
+  // ต่อสู้กับมอนสเตอร์ 1 ใบ (penetrateOk = ให้ Penetrate ทะลวงไปโดนผู้เล่นได้ — ใช้เมื่อเป้าคือช่องกลาง)
+  const fightMonster = (tgt: FieldCard, penetrateOk: boolean) => {
     const tgtCard = cardOfFc(tgt);
     const tgtStats = statsOf(tgt);
     const tgtName = tgtCard?.name ?? "มอนสเตอร์";
@@ -3301,9 +3326,9 @@ function resolveBattle(g: GameState) {
         const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
         if (alive) { applyEffects(g, side, card, "onDestroyEnemy", { fc }); fireSet(g, side, "onDestroyEnemy", { fc }); }
       });
-      if (penetrate && chosen.position === 1 && !g.winner) {
+      if (penetrate && penetrateOk && !g.winner) {
         const pen = dmgAfter(total.critical);
-        log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${pen} (Counter ลด ${cutBy})` : ""}`);
+        log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${pen} (ลด ${cutBy})` : ""}`);
         if (pen > 0) mLife(g, oppSide, -pen);
         if (pen > 0 && !g.winner) parts.forEach(({ fc, card }) => {
           const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
@@ -3311,7 +3336,9 @@ function resolveBattle(g: GameState) {
         });
       }
     }
-  } else {
+  };
+  // โจมตีผู้เล่น (ไอเทมป้องกันได้ถ้า Power < Defense)
+  const hitPlayer = () => {
     // ไอเทมของฝั่งที่ถูกโจมตีมี Defense: ถ้า Power รวมของผู้โจมตี < Defense ของไอเทม → ป้องกันได้ ผู้เล่นไม่ได้รับดาเมจ
     const guard = itemsOf(foe).filter(it => !it.nullified).sort((a, b) => statsOf(b).defense - statsOf(a).defense)[0]; // ไอเทมหลายใบ: ใช้ใบที่ Defense สูงสุดป้องกัน
     const guardCard = guard ? cardOfFc(guard) : undefined;
@@ -3321,13 +3348,40 @@ function resolveBattle(g: GameState) {
     } else {
       if (guardDef > 0) log(g, `${guardCard!.name} ป้องกันไม่ไหว (Power ${total.power} ≥ Def ${guardDef})`);
       const dealt = dmgAfter(total.critical);
-      log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${dealt} (Counter ลด ${cutBy})` : ""}${linkNote}`);
+      log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${dealt} (ลด ${cutBy})` : ""}${linkNote}`);
       if (dealt > 0) mLife(g, oppSide, -dealt);
       if (dealt > 0 && !g.winner) parts.forEach(({ fc, card }) => {
         const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
         if (alive) { applyEffects(g, side, card, "onDamage", { fc }); fireSet(g, side, "onDamage", { fc }); }
       });
     }
+  };
+
+  if (b.sweep) {
+    // โจมตีทั้งสนาม: ต่อสู้กับมอนสเตอร์ศัตรูทุกใบทีละใบ (ช่องกลาง → ซ้าย → ขวา) แล้วโจมตีผู้เล่นด้วย
+    log(g, `🌪 ${parts.map(x => x.card.name).join(" + ")} โจมตีมอนสเตอร์ทุกใบในสนามศัตรูและผู้เล่น!${linkNote}`);
+    const order = [1, 0, 2];
+    const victims = [...foe.monsters].sort((x, y) => order.indexOf(x.position) - order.indexOf(y.position));
+    for (const t of victims) {
+      if (g.winner) break;
+      if (!foe.monsters.some(m => m.uid === t.uid)) continue; // ถูกกำจัดไปก่อนแล้ว
+      fightMonster(t, false);
+    }
+    const attackerAlive = parts.some(({ fc }) => me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid));
+    if (!g.winner) {
+      if (attackerAlive) hitPlayer();
+      else log(g, "ผู้โจมตีถูกทำลายกลางทาง จึงไม่ได้โจมตีผู้เล่น");
+    }
+  } else if (chosen.kind === "monster") {
+    const tgt = foe.monsters.find(m => m.position === chosen.position);
+    if (!tgt) {
+      log(g, "เป้าหมายหายไปแล้ว การโจมตีไม่เกิดผล");
+      finish();
+      return;
+    }
+    fightMonster(tgt, chosen.position === 1);
+  } else {
+    hitPlayer();
   }
 
   finish();

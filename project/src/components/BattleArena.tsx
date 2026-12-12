@@ -2130,7 +2130,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     if (b) {
       const atkP = game[b.attackerSide];
       const parts = b.linkUids.map(u => atkP.monsters.find(m => m.uid === u) ?? itemsOf(atkP).find(i => i.uid === u) ?? null).filter(Boolean);
-      const tgtText = b.target.kind === "fighter" ? "คุณ (ผู้เล่น)" : `มอนสเตอร์ช่อง${POSITION_NAMES[b.target.position]}ของคุณ`;
+      const tgtText = b.sweep ? "มอนสเตอร์ทุกใบของคุณและตัวคุณ (โจมตีทั้งสนาม)" : b.target.kind === "fighter" ? "คุณ (ผู้เล่น)" : `มอนสเตอร์ช่อง${POSITION_NAMES[b.target.position]}ของคุณ`;
       const total = parts.reduce((a2, fc) => { const st = statsOf(fc!); return { p: a2.p + st.power, c: a2.c + st.critical }; }, { p: 0, c: 0 });
       header = <>ศัตรูโจมตี!{parts.length > 1 ? " (Link Attack)" : ""}</>;
       cardsRow = parts.map(fc => {
