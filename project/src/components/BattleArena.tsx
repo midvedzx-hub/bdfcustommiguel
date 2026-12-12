@@ -1277,7 +1277,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       const isTarget = !isMine && legal.some(t => t.kind === "monster" && t.position === pos);
       const selHand = isMine && handSel !== null ? cardOf(me.hand[handSel] ?? "") : undefined;
       const selCounterCall = !!selHand && !!callSelfEffect(selHand) && freeOpts.some(o => o.zone === "hand" && o.index === handSel) && callSelfSlots(game, mySide, selHand).includes(pos);
-      const callable = isMine && handSel !== null && !m && selHand?.type === "Monster" && (selCounterCall || (isMonsterImpact(selHand) ? canImpactCallNow : canPlayNow));
+      const callable = isMine && handSel !== null && selHand?.type === "Monster" && (selCounterCall || (!m && (isMonsterImpact(selHand) ? canImpactCallNow : canPlayNow)));
       const moveTarget = isMine && canMoveNow && moveSel !== null && !m;
       const selected = isMine && !!m && atkSels.includes(m.uid);
       const glow = isTarget ? "glow-target" : (callable || moveTarget) ? "glow-slot" : selected ? "glow-sel" : "";
@@ -1917,7 +1917,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                   <div className="flex gap-1.5">
                     {slots.map(pos => (
                       <button key={pos} onClick={() => { const ok = act("คอลไม่ได้", s => useSoulCall(s, mySide, o.index, pos)); if (ok) setShowSoulCall(false); }}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-bold">ลงช่อง{POSITION_NAMES[pos]}</button>
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 rounded-lg text-xs font-bold">ลงช่อง{POSITION_NAMES[pos]}{me.monsters.some(m => m.position === pos) ? " (ทับ)" : ""}</button>
                     ))}
                   </div>
                 </div>
@@ -1942,12 +1942,12 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       <div className="fixed inset-0 bg-black/80 z-[60] flex items-center justify-center p-4">
         <div className="bg-slate-900 border-2 border-sky-500 rounded-2xl p-5 max-w-xl w-full">
           <h3 className="font-display text-xl font-bold text-sky-300 mb-1">คอล {c.name} ลงช่องไหน?</h3>
-          <div className="text-xs text-slate-400 mb-4">Counter คอลการ์ดจากมือ · {eff.payCallCost ? `จ่าย Call Cost ${callCostLabel(effCostCard(game, mySide, c))}` : "ไม่ต้องจ่าย Call Cost"} · Size {c.size}</div>
+          <div className="text-xs text-slate-400 mb-4">Counter คอลการ์ดจากมือ{eff.callOver ? ` · ทับมอนสเตอร์บนสนามได้ (ใบเดิม${eff.callOverTo === "soul" ? "เข้า Soul" : "ลงสุสาน"})` : ""} · {eff.payCallCost ? `จ่าย Call Cost ${callCostLabel(effCostCard(game, mySide, c))}` : "ไม่ต้องจ่าย Call Cost"} · Size {c.size}</div>
           <div className="flex gap-2 mb-3">
             {[0, 1, 2].map(pos => (
               <button key={pos} disabled={!slots.includes(pos)} onClick={() => choose(pos)}
                 className="flex-1 py-3 rounded-xl font-bold bg-sky-600 hover:bg-sky-500 disabled:opacity-30 disabled:hover:bg-sky-600">
-                ช่อง{POSITION_NAMES[pos]}{!slots.includes(pos) ? " (ลงไม่ได้)" : ""}
+                ช่อง{POSITION_NAMES[pos]}{!slots.includes(pos) ? " (ลงไม่ได้)" : me.monsters.some(m => m.position === pos) ? ` (ทับ ${cardOf(me.monsters.find(m => m.position === pos)!.cardId)?.name ?? "ใบเดิม"})` : ""}
               </button>
             ))}
           </div>

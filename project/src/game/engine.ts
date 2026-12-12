@@ -1594,8 +1594,8 @@ export function callSoulCap(g: GameState, side: Side, card: Card): number {
 }
 
 // ตรวจเงื่อนไขการลงสนาม (ช่อง / การ์ดเงื่อนไข / Size / เด็คสำหรับ Call Cost) — ใช้ร่วมกันทั้งการลงปกติและ Impact Call
-type CallPlan = { absorbUids: string[]; soulN: number };
-function checkCall(g: GameState, side: Side, card: Card, position: number, ignoreSize?: boolean, soulChoice?: number): string | CallPlan {
+type CallPlan = { absorbUids: string[]; soulN: number; replaceUid?: string };
+function checkCall(g: GameState, side: Side, card: Card, position: number, ignoreSize?: boolean, soulChoice?: number, replace?: boolean): string | CallPlan {
   const p = g[side];
   // ต้องมีการ์ดที่กำหนด (callRequires) บนสนามก่อน ลงแล้วการ์ดเหล่านั้นเข้า Soul ของการ์ดนี้
   const reqNames = (card.callRequires ?? []).map(n => n.trim()).filter(Boolean);
@@ -1606,11 +1606,13 @@ function checkCall(g: GameState, side: Side, card: Card, position: number, ignor
     absorbUids = m.uids;
   }
   // ช่องที่การ์ดเงื่อนไขอยู่จะว่างหลังถูกนำเข้า Soul จึงลงทับช่องนั้นได้
-  if (p.monsters.some(m => m.position === position && !absorbUids.includes(m.uid)))
-    return `ช่อง${POSITION_NAMES[position]}มีมอนสเตอร์อยู่แล้ว`;
+  const occupant = p.monsters.find(m => m.position === position && !absorbUids.includes(m.uid));
+  if (occupant && !replace) return `ช่อง${POSITION_NAMES[position]}มีมอนสเตอร์อยู่แล้ว`;
+  // คอลทับ (replace): มอนสเตอร์ในช่องนั้นถูกแทนที่ จึงไม่นับ Size ของใบเดิม
+  const replaceUid = occupant && replace ? occupant.uid : undefined;
 
   // Size 0 วางได้เสมอ ไม่นับรวมขีดจำกัด Size (การ์ดเงื่อนไขที่ออกจากสนามไม่นับ Size)
-  const currentSize = totalMonsterSize(p) - p.monsters.filter(m => absorbUids.includes(m.uid)).reduce((sum, m) => sum + sizeOfFc(m), 0);
+  const currentSize = totalMonsterSize(p) - p.monsters.filter(m => absorbUids.includes(m.uid) || m.uid === replaceUid).reduce((sum, m) => sum + sizeOfFc(m), 0);
   const callSize = Math.max(0, card.size + sizeModWhenCalled(g, side, card) + handBuffOf(g, side, card).size); // สกิลลด Size ของตัวเอง (ถ้าเงื่อนไขครบ) นับตอนลงสนามด้วย
   if (!ignoreSize && callSize > 0 && currentSize + callSize > g.rules.maxSize)
     return `Size เกิน: ในสนามมี Size รวม ${currentSize} + ${card.name} (Size ${callSize}) = ${currentSize + callSize} เกินขีดจำกัด ${g.rules.maxSize}`;
@@ -1625,7 +1627,26 @@ function checkCall(g: GameState, side: Side, card: Card, position: number, ignor
   } else if (soulN > 0 && p.deck.length < soulN) {
     return `เด็คไม่พอสำหรับ Call Cost: ต้องนำการ์ดบนเด็ค ${soulN} ใบเข้า Soul แต่เด็คเหลือ ${p.deck.length} ใบ`;
   }
-  return { absorbUids, soulN };
+  return { absorbUids, soulN, replaceUid };
+}
+
+// คอลทับ: เอามอนสเตอร์ใบเดิมออกจากช่องก่อนวางใบใหม่ (ไม่ถือว่าถูกทำลาย)
+function takeReplaced(g: GameState, side: Side, plan: CallPlan): { cardId: string; soul: string[] } | null {
+  if (!plan.replaceUid) return null;
+  const p = g[side];
+  const old = p.monsters.find(m => m.uid === plan.replaceUid);
+  if (!old) return null;
+  p.monsters = p.monsters.filter(m => m.uid !== old.uid);
+  return { cardId: old.cardId, soul: old.soul };
+}
+// หลังวางใบใหม่แล้ว: ส่งใบเดิม (และ Soul ของมัน) ลงสุสาน หรือเข้า Soul ของใบใหม่ตามที่ตั้ง
+function finishReplaced(g: GameState, side: Side, rep: { cardId: string; soul: string[] } | null, newCard: Card, position: number, to?: "drop" | "soul") {
+  if (!rep) return;
+  const p = g[side];
+  const oldName = getCard(rep.cardId)?.name ?? "มอนสเตอร์เดิม";
+  const fc = to === "soul" ? p.monsters.find(m => m.position === position && m.cardId === newCard.id) : undefined;
+  if (fc) { fc.soul.push(rep.cardId, ...rep.soul); log(g, `${newCard.name} คอลทับ ${oldName} — ใบเดิมเข้า Soul ของ ${newCard.name}`); }
+  else { p.dropZone.push(rep.cardId, ...rep.soul); log(g, `${newCard.name} คอลทับ ${oldName} — ใบเดิมลงสุสาน`); }
 }
 
 // วางมอนสเตอร์ลงสนามจริง (หลังจ่ายค่าใช้จ่ายและเอาออกจากมือแล้ว): Soul, Buddy Call (Buddy Gift), เอฟเฟกต์ "เมื่อลงสนาม"
@@ -2726,7 +2747,7 @@ export function useSoulCall(state: GameState, side: Side, offerIndex: number, po
   const p = g[side];
   const card = getCard(offer.cardId)!;
   const eff = callSelfEffect(card, "onLeaveSoul")!;
-  const plan = checkCall(g, side, card, position, false);
+  const plan = checkCall(g, side, card, position, false, undefined, !!eff.callOver);
   if (typeof plan === "string") return { state, ok: false, msg: plan };
   if (eff.payCallCost) {
     const costErr = payCost(g, side, card);
@@ -2737,13 +2758,16 @@ export function useSoulCall(state: GameState, side: Side, offerIndex: number, po
   p.soulCallOffers = (p.soulCallOffers ?? []).filter((_, i) => i !== offerIndex);
   log(g, `${nameOf(side)} คอล ${card.name} ลงสนามหลังออกจาก Soul${eff.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}`);
   fx(g, { k: "cast", side, cardId: offer.cardId, label: "CALL!" });
+  const replaced = takeReplaced(g, side, plan);
   placeCalled(g, side, offer.cardId, card, position, plan);
+  finishReplaced(g, side, replaced, card, position, eff.callOverTo);
   return { state: g, ok: true, msg: `${card.name} ลงสนามสำเร็จ` };
 }
 // ช่องมอนสเตอร์ที่คอลการ์ดใบนี้จากมือลงได้ตอนนี้ (UI ใช้แสดงปุ่มเลือกช่อง) — ว่างและ Size ไม่เกิน
 export function callSelfSlots(state: GameState, side: Side, card: Card): number[] {
   const g = state;
-  return [0, 1, 2].filter(pos => typeof checkCall(g, side, card, pos, false) !== "string");
+  const over = !!(callSelfEffect(card) ?? callSelfEffect(card, "onLeaveSoul"))?.callOver; // คอลทับได้ = ช่องที่มีมอนสเตอร์อยู่ก็เลือกได้
+  return [0, 1, 2].filter(pos => typeof checkCall(g, side, card, pos, false, undefined, over) !== "string");
 }
 // ตรวจรายการการ์ดในมือที่เลือกทิ้ง: คืน id ของการ์ด หรือข้อความผิดพลาด
 function pickDiscard(p: PlayerState, need: number, opt: CounterOption): { ids: string[] } | { err: string } {
@@ -2946,7 +2970,7 @@ function runCounterOption(g: GameState, side: Side, opt: CounterOption, timing: 
     if (callEff) {
       // Counter "คอลการ์ดใบนี้จากมือ": ลงช่องที่เลือก (จ่าย Call Cost เฉพาะเมื่อตั้งไว้)
       if (opt.position === undefined || ![0, 1, 2].includes(opt.position)) return "เลือกช่องที่จะลงมอนสเตอร์ก่อน";
-      const chk = checkCall(g, side, card, opt.position, false);
+      const chk = checkCall(g, side, card, opt.position, false, undefined, !!callEff.callOver);
       if (typeof chk === "string") return chk;
       plan = chk;
     }
@@ -2961,7 +2985,9 @@ function runCounterOption(g: GameState, side: Side, opt: CounterOption, timing: 
     fx(g, { k: "cast", side, cardId, label: "COUNTER!" });
     if (plan) {
       log(g, `${card.name} ถูกคอลจากมือลงสนามด้วย Counter${callEff!.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}`);
+      const replaced = takeReplaced(g, side, plan);
       placeCalled(g, side, cardId, card, opt.position!, plan);
+      finishReplaced(g, side, replaced, card, opt.position!, callEff!.callOverTo);
       // ถูกโจมตีผู้เล่นตอนช่องกลางว่าง: คอลมอนลงช่องกลางแล้ว มอนตัวนั้นรับการโจมตีแทน (ยกเว้นผู้โจมตีมี ignoreCenter ที่ตีผู้เล่นได้อยู่ดี)
       const bt = g.battle;
       if (bt && bt.attackerSide !== side && bt.target.kind === "fighter" && opt.position === 1

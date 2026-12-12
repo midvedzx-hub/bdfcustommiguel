@@ -235,6 +235,8 @@ export interface AutoEffect {
   noStandMode?: "turn" | "next";           // ระยะเวลาห้าม Stand: turn = จนจบเทิร์นนี้ (ค่าเริ่มต้น) · next = รวมถึงช่วง Stand ต้นเทิร์นถัดไปของเจ้าของการ์ด (Stand ไม่ได้ 1 รอบ)
   noStand?: boolean;                       // ใช้กับ Rest / Nullify: การ์ดที่เลือกนั้นไม่สามารถ Stand ได้ในเทิร์นนี้ด้วย (ใช้ตัวที่เลือกเดียวกัน ไม่ต้องเลือกซ้ำ)
   requireLink?: boolean;                   // sweepAttack: true = ความสามารถนี้ทำงานเฉพาะตอน Link Attack (การ์ดนี้ร่วมโจมตีกับการ์ดอื่น) · ไม่ใส่/false = โจมตีเดี่ยวก็ทำงาน
+  callOver?: boolean;                    // callSelf: คอลลงทับมอนสเตอร์ที่อยู่บนสนามได้ (ใบเดิมถูกแทนที่ ไม่ถือว่าถูกทำลาย)
+  callOverTo?: "drop" | "soul";          // callSelf + callOver: มอนสเตอร์ใบเดิมไปไหน (สุสาน = ค่าเริ่มต้น / เข้า Soul ของการ์ดที่คอลลงมาใหม่)
   payCallCost?: boolean;                   // callSelf: true = ต้องจ่าย Call Cost ของการ์ดตอนคอล · ไม่ใส่/false = คอลฟรีไม่ต้องจ่าย
   allCards?: boolean;                      // dropToDeckBottom: นำการ์ดในสุสานทั้งหมด (ตามตัวกรองชนิดการ์ด) ไม่สนจำนวน
   shuffleAfter?: boolean;                  // dropToDeckBottom: สับเด็คหลังใส่การ์ดกลับ
