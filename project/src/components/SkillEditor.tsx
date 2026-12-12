@@ -1,7 +1,8 @@
 import type { CallZone } from "@/types";
 import { Trash2 } from "lucide-react";
-import type { AutoEffect, AutoEffectType, AutoSkill, CardFilter, CounterCost, CounterTiming, EventFilter, SkillCond, SkillCondKind } from "@/types";
-import { COND_KIND_LABELS, EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
+import { getFlags } from "@/storage";
+import type { AutoEffect, AutoEffectType, AutoSkill, CardFilter, CounterCost, CounterTiming, CounterKey, EventFilter, SkillCond, SkillCondKind } from "@/types";
+import { COND_KIND_LABELS, COUNTER_LABELS, EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 import { EffectSelect } from "@/components/EffectPicker";
 
@@ -76,7 +77,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           <label className="flex items-center gap-1 text-xs text-slate-300"><input type="checkbox" checked={!!eff.shuffleAfter} onChange={e => onChange({ ...eff, shuffleAfter: e.target.checked || undefined })} /> สับเด็คหลังใส่</label>
         </>
       )}
-      {eff.type !== "condBuff" && eff.type !== "handBuff" && eff.type !== "selfToSoul" && eff.type !== "soulGrant" && eff.type !== "soulCond" && eff.type !== "destroyWeaker" && eff.type !== "callSelf" && eff.type !== "sweepAttack" && eff.type !== "nullifyProofSelf" && eff.type !== "shuffleDeck" && !(eff.type === "dropToDeckBottom" && eff.allCards) && <input type="number" min={1} title={EFFECT_LABELS.find(x => x.value === eff.type)?.hint} value={eff.value} onChange={e => onChange({ ...eff, value: parseInt(e.target.value) || 1 })} className={`${num} w-16`} />}
+      {eff.type !== "condBuff" && eff.type !== "handBuff" && eff.type !== "selfToSoul" && eff.type !== "soulGrant" && eff.type !== "soulCond" && eff.type !== "destroyWeaker" && eff.type !== "callSelf" && eff.type !== "protectDestroy" && eff.type !== "sweepAttack" && eff.type !== "nullifyProofSelf" && eff.type !== "shuffleDeck" && !(eff.type === "dropToDeckBottom" && eff.allCards) && <input type="number" min={1} title={EFFECT_LABELS.find(x => x.value === eff.type)?.hint} value={eff.value} onChange={e => onChange({ ...eff, value: parseInt(e.target.value) || 1 })} className={`${num} w-16`} />}
       <button onClick={onRemove} className="p-1 bg-red-900 hover:bg-red-800 rounded-lg"><Trash2 size={12} /></button>
       {(eff.type === "nullifyOpponentMonster" || eff.type === "restOpponent") && (
         <label className="basis-full flex items-center gap-1.5 text-xs text-slate-300 pl-1 cursor-pointer">
@@ -182,6 +183,43 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
       {eff.type === "equipItemFromZone" && (
         <p className="basis-full text-xs text-slate-500 pl-1">ผู้เล่นเลือกไอเทมจากโซนที่ระบุ ติดตั้งเพิ่ม <b>โดยไม่ทับไอเทมเดิม</b> (ใส่เกินจำนวนช่องไอเทมก็ได้) · เลือกไม่ติดตั้งได้ · ตัวเลขด้านบน = ติดตั้งได้สูงสุดกี่ใบ · ไอเทมที่มีการ์ดเงื่อนไข (callRequires) ต้องมีการ์ดนั้นบนสนามครบ</p>
       )}
+      {eff.type === "protectDestroy" && (() => {
+        const flags = getFlags();
+        const worlds = eff.redWorlds ?? [];
+        return (
+          <div className="basis-full flex flex-col gap-2 text-xs text-slate-300 pl-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>การ์ดของเราที่มีชื่อ</span>
+              <input value={eff.redName ?? ""} onChange={e => onChange({ ...eff, redName: e.target.value })} placeholder="เช่น Albis Wis (หลายชื่อคั่นด้วย , พิมพ์บางส่วนได้)" className={`${num} !py-0.5 text-xs w-60`} />
+              <span>หรือคุณสมบัติ</span>
+              <input value={eff.redAttr ?? ""} onChange={e => onChange({ ...eff, redAttr: e.target.value })} placeholder="เช่น Dragon (หลายค่าคั่นด้วย ,)" className={`${num} !py-0.5 text-xs w-52`} />
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span>หรือ World:</span>
+              {flags.length === 0 && <span className="text-slate-500">(ยังไม่มี Flag — สร้างใน Flag Maker ก่อน)</span>}
+              {flags.map(f => {
+                const on = worlds.includes(f.id);
+                return (
+                  <button key={f.id} type="button" onClick={() => { const next = on ? worlds.filter(x => x !== f.id) : [...worlds, f.id]; onChange({ ...eff, redWorlds: next.length > 0 ? next : undefined }); }}
+                    className={`px-2.5 py-0.5 rounded-full border transition ${on ? "text-white" : "text-slate-300 border-slate-600 hover:border-slate-400"}`}
+                    style={on ? { background: `${f.color || "#22d3ee"}55`, borderColor: f.color || "#22d3ee" } : undefined}>
+                    {on ? "✔ " : "+ "}{f.name}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>ไม่ถูกทำลายจาก</span>
+              <select value={eff.protectScope ?? "all"} onChange={e => onChange({ ...eff, protectScope: e.target.value === "all" ? undefined : e.target.value as "effect" | "battle" })} className={`${sel} !py-0.5 text-xs`}>
+                <option value="all">ทุกแบบ (ความสามารถ + การต่อสู้)</option>
+                <option value="effect">ความสามารถ/เอฟเฟกต์เท่านั้น</option>
+                <option value="battle">การต่อสู้เท่านั้น</option>
+              </select>
+            </div>
+            <p className="text-slate-500 leading-relaxed">ใช้กับสกิลแบบ “ถาวร” · ตราบที่การ์ดใบนี้อยู่ในสนามของเรา (และไม่ถูก Nullify) การ์ด <b>ของเรา</b> (มอนสเตอร์/ไอเทมบนสนาม) ที่ตรงชื่อ <b>หรือ</b> คุณสมบัติ <b>หรือ</b> World ใดอย่างหนึ่ง จะไม่ถูกทำลาย · รวมตัวการ์ดนี้เองถ้าตรงเงื่อนไข · การ์ด Dual World ตรงถ้ามี World ใดตรง · เป็นการ “ไม่ถูกทำลาย” ไม่ใช่การกันไม่ให้ออกจากสนาม (ถูกดึงกลับมือ/ส่งลงสุสานได้ตามปกติ) · ค้นหาในตัวเลือกเอฟเฟกต์ว่า “ไม่ถูกทำลาย”</p>
+          </div>
+        );
+      })()}
       {eff.type === "damageShield" && (
         <p className="basis-full text-xs text-slate-500 pl-1 leading-relaxed">ใช้กับสกิลแบบ “ถาวร” · ตัวเลขด้านบน = ลดกี่หน่วย <b>ต่อดาเมจ 1 ครั้ง</b> ที่ผู้เล่นเราได้รับ (การโจมตีที่โดนตัวผู้เล่น, Penetrate, ดาเมจตรงจากเวท/ความสามารถของศัตรู) · มีผลตราบที่การ์ดนี้อยู่ในสนามของเราและไม่ถูก Nullify · หลายใบลดซ้อนกันได้ และรวมกับ Counter “ลดความเสียหาย” ได้ · ไม่ลดค่าที่เราจ่าย Life เองเป็นค่าใช้จ่าย · ลดต่ำสุดถึง 0</p>
       )}
@@ -472,14 +510,17 @@ export function CounterOptions({ skill, onChange }: { skill: AutoSkill; onChange
 }
 
 // สกิลนี้ไม่สามารถถูกยกเลิกด้วยความสามารถ (Nullify) ได้
-const EVENT_TRIGGERS = ["onOwnCast", "onOppCast", "onAllyCall", "onAllyDestroyed"];
+const EVENT_TRIGGERS = ["onOwnCast", "onOppCast", "onAllyCall", "onAllyDestroyed", "onAllyAttack", "onAttacked", "onEnemyDestroyed"];
 const EVENT_TYPE_OPTIONS: Record<string, { value: NonNullable<EventFilter["cardType"]>; label: string }[]> = {
   onOwnCast: [{ value: "any", label: "เวทหรือ Impact ก็ได้" }, { value: "Spell", label: "เฉพาะเวท" }, { value: "Impact", label: "เฉพาะ Impact" }],
   onOppCast: [{ value: "any", label: "เวทหรือ Impact ก็ได้" }, { value: "Spell", label: "เฉพาะเวท" }, { value: "Impact", label: "เฉพาะ Impact" }],
   onAllyCall: [{ value: "any", label: "การ์ดที่ลงก็ได้" }, { value: "Monster", label: "เฉพาะมอนสเตอร์" }],
   onAllyDestroyed: [{ value: "any", label: "การ์ดที่ถูกทำลายก็ได้" }, { value: "Monster", label: "เฉพาะมอนสเตอร์" }],
+  onAllyAttack: [{ value: "any", label: "ผู้โจมตีใบไหนก็ได้" }, { value: "Monster", label: "เฉพาะมอนสเตอร์" }, { value: "Item", label: "เฉพาะไอเทม" }],
+  onAttacked: [{ value: "any", label: "ผู้โจมตีใบไหนก็ได้" }, { value: "Monster", label: "เฉพาะมอนสเตอร์" }, { value: "Item", label: "เฉพาะไอเทม" }],
+  onEnemyDestroyed: [{ value: "any", label: "การ์ดที่ถูกทำลายก็ได้" }, { value: "Monster", label: "เฉพาะมอนสเตอร์" }],
 };
-const EVENT_WHO: Record<string, string> = { onOwnCast: "ที่เราร่าย", onOppCast: "ที่ศัตรูร่าย", onAllyCall: "ที่เราลง", onAllyDestroyed: "ของเราที่ถูกทำลาย" };
+const EVENT_WHO: Record<string, string> = { onOwnCast: "ที่เราร่าย", onOppCast: "ที่ศัตรูร่าย", onAllyCall: "ที่เราลง", onAllyDestroyed: "ของเราที่ถูกทำลาย", onAllyAttack: "ของเราที่โจมตี", onAttacked: "ของศัตรูที่โจมตีเรา", onEnemyDestroyed: "ของศัตรูที่ถูกทำลาย" };
 
 // เงื่อนไขของสกิล: ตัวกรองการ์ดที่เป็นเหตุการณ์ (ร่ายเวท/ลงมอนสเตอร์...) + เงื่อนไขเพิ่มเติม (Life / เกจ / มือ / มีการ์ดบนสนาม ฯลฯ) ใช้ได้ทุกทริกเกอร์ ยกเว้นสกิลถาวร
 export function ConditionControl({ skill, onChange }: { skill: AutoSkill; onChange: (s: AutoSkill) => void }) {
@@ -517,9 +558,23 @@ export function ConditionControl({ skill, onChange }: { skill: AutoSkill; onChan
       </div>
       {conds.map((c, i) => (
         <div key={i} className="flex flex-wrap items-center gap-1.5 bg-slate-900/60 rounded px-1.5 py-1">
-          <select value={c.kind} onChange={e => upd(i, { kind: e.target.value as SkillCondKind, value: e.target.value === "myTurn" ? 1 : c.value })} className={small}>
+          <select value={c.kind} onChange={e => upd(i, { kind: e.target.value as SkillCondKind, value: ["myTurn", "selfState", "buddyCalled"].includes(e.target.value) ? 1 : c.value })} className={small}>
             {COND_KIND_LABELS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
           </select>
+          {c.kind === "counter" && (<>
+            <select value={c.counter ?? "atk"} onChange={e => upd(i, { counter: e.target.value as CounterKey })} className={small}>
+              {COUNTER_LABELS.map(k => <option key={k.value} value={k.value}>{k.label}</option>)}
+            </select>
+            <select value={c.scope ?? "turn"} onChange={e => upd(i, { scope: e.target.value as "turn" | "game" })} className={small}>
+              <option value="turn">ในเทิร์นนี้</option><option value="game">ทั้งเกม</option>
+            </select>
+          </>)}
+          {(c.kind === "dropHas" || c.kind === "handHas") && (<>
+            <select value={c.match ?? "attr"} onChange={e => upd(i, { match: e.target.value as "attr" | "name" })} className={small}>
+              <option value="attr">คุณสมบัติ</option><option value="name">ชื่อ</option>
+            </select>
+            <input value={c.text ?? ""} onChange={e => upd(i, { text: e.target.value })} placeholder="ข้อความ (ว่าง = ใบไหนก็ได้)" className={`${sel} !py-0.5 text-xs w-40`} />
+          </>)}
           {c.kind === "fieldHas" && (<>
             <select value={c.where ?? "own"} onChange={e => upd(i, { where: e.target.value as SkillCond["where"] })} className={small}>
               <option value="own">สนามเรา</option><option value="opponent">สนามศัตรู</option><option value="any">ทั้งสองฝ่าย</option>
@@ -529,7 +584,7 @@ export function ConditionControl({ skill, onChange }: { skill: AutoSkill; onChan
             </select>
             <input value={c.text ?? ""} onChange={e => upd(i, { text: e.target.value })} placeholder="ข้อความ (ว่าง = ใบไหนก็ได้)" className={`${sel} !py-0.5 text-xs w-40`} />
           </>)}
-          {c.kind !== "myTurn" && (
+          {c.kind !== "myTurn" && c.kind !== "selfState" && c.kind !== "buddyCalled" && (
             <select value={c.op ?? "gte"} onChange={e => upd(i, { op: e.target.value as SkillCond["op"] })} className={small}>
               <option value="gte">≥ มากกว่าหรือเท่ากับ</option><option value="lte">≤ น้อยกว่าหรือเท่ากับ</option><option value="eq">= เท่ากับ</option>
             </select>

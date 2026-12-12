@@ -22,6 +22,10 @@ export type AutoTrigger =
   | "onOppCast"     // เมื่อ "ศัตรู" ร่ายเวท/Impact (การ์ดนี้ต้องอยู่บนสนามของเรา)
   | "onAllyCall"    // เมื่อเราลงมอนสเตอร์ "ใบอื่น" ลงสนาม — กรองชื่อ/คุณสมบัติได้
   | "onAllyDestroyed" // เมื่อมอนสเตอร์ "ใบอื่น" ของเราถูกทำลาย — กรองชื่อ/คุณสมบัติได้
+  | "onAllyAttack"  // เมื่อมอนสเตอร์ "ใบอื่น" ของเราโจมตี (หลังผ่านจังหวะ Counter) — กรองชื่อ/คุณสมบัติของผู้โจมตีได้
+  | "onAttacked"    // เมื่อศัตรูโจมตีเรา (ผู้เล่นหรือมอนสเตอร์ของเรา) — กรองชื่อ/คุณสมบัติของผู้โจมตีได้
+  | "onDamaged"     // เมื่อเราได้รับดาเมจ (Life ลด) — ใช้คู่กับเงื่อนไข Life ≤ N เพื่อทำ "เมื่อกำลังจะตาย"
+  | "onEnemyDestroyed" // เมื่อมอนสเตอร์ของศัตรูถูกทำลาย (ด้วยเหตุใดก็ได้) — กรองชื่อ/คุณสมบัติได้
   | "continuous";   // สกิลถาวร (คีย์เวิร์ด เช่น Penetrate)
 
 export type AutoEffectType =
@@ -89,6 +93,7 @@ export type AutoEffectType =
   | "chooseAddSoul"           // เลือกการ์ดบนสนามของเรา แล้วนำการ์ดจากสุสาน/บนกองเด็คเข้า Soul ของการ์ดที่เลือก (เช่น ตอนร่ายเวท)
   | "noStandOpponentMonster"  // เลือกมอนสเตอร์ศัตรู N ตัว: ไม่สามารถ Stand ได้ในเทิร์นนี้ (Stand กลับจาก Double Attack / เอฟเฟกต์ Stand ไม่ได้)
   | "nullifyProofSelf"        // ตัวทำเครื่องหมาย: สกิลที่มีเอฟเฟกต์นี้ "ไม่สามารถถูกยกเลิกด้วยความสามารถ (Nullify) ได้" — การ์ดถูก Nullify แล้วสกิลนี้ยังทำงาน (ไม่ทำอะไรเพิ่ม)
+  | "protectDestroy"          // ถาวร: ขณะการ์ดนี้อยู่ในสนามของเรา การ์ดของเราที่มีชื่อ/คุณสมบัติ/World ตามกำหนด "ไม่ถูกทำลาย" (เลือกได้ว่าจากความสามารถ / จากการต่อสู้ / ทุกแบบ)
   | "damageShield"            // ถาวร: ขณะการ์ดนี้อยู่ในสนามของเรา ความเสียหายที่ผู้เล่นเราได้รับ (โจมตี / Penetrate / ดาเมจตรงจากเวท-ความสามารถ) ลดลง value หน่วยต่อครั้ง (ไม่รวมการจ่าย Life เป็นค่าใช้จ่ายของเราเอง)
   | "sweepAttack"             // ถาวร: เมื่อการ์ดนี้โจมตี จะโจมตีมอนสเตอร์ทุกใบในสนามศัตรู (ทีละใบ) แล้วโจมตีผู้เล่นศัตรูด้วย — requireLink = ใช้ได้เฉพาะตอน Link Attack
   | "extraItemSlot"           // ถาวร: ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น value ช่อง (ติดตั้งไอเทมจากมือได้หลายใบโดยไม่ทับของเดิม)
@@ -118,6 +123,10 @@ export const TRIGGER_LABELS: { value: AutoTrigger; label: string }[] = [
   { value: "onOppCast", label: "เมื่อศัตรูร่ายเวท/Impact" },
   { value: "onAllyCall", label: "เมื่อเราลงมอนสเตอร์ใบอื่น (กรองได้)" },
   { value: "onAllyDestroyed", label: "เมื่อมอนสเตอร์ใบอื่นของเราถูกทำลาย (กรองได้)" },
+  { value: "onAllyAttack", label: "เมื่อมอนสเตอร์ใบอื่นของเราโจมตี (กรองได้)" },
+  { value: "onAttacked", label: "เมื่อศัตรูโจมตีเรา / เราโดนตี (กรองได้)" },
+  { value: "onDamaged", label: "เมื่อเราได้รับดาเมจ (ใช้คู่ Life ≤ N = กำลังจะตาย)" },
+  { value: "onEnemyDestroyed", label: "เมื่อมอนสเตอร์ศัตรูถูกทำลาย (กรองได้)" },
   { value: "continuous", label: "ถาวร (คีย์เวิร์ด)" },
 ];
 
@@ -159,6 +168,7 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "negateSpell", label: "[Counter] ยกเลิกเวทที่ศัตรูร่าย", hint: "ใส่ 1" },
   { value: "noStandOpponentMonster", label: "ห้ามมอนสเตอร์ศัตรู Stand ในเทิร์นนี้", hint: "จำนวนตัว" },
   { value: "nullifyProofSelf", label: "ความสามารถนี้ไม่สามารถถูกยกเลิกด้วยความสามารถได้", hint: "ใส่ 1" },
+  { value: "protectDestroy", label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม การ์ดที่มีชื่อ/คุณสมบัติ/World ที่กำหนดจะไม่ถูกทำลาย", hint: "ใส่ 1" },
   { value: "damageShield", label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม ความเสียหายที่เราได้รับลดลง", hint: "ลดกี่หน่วย" },
   { value: "sweepAttack", label: "ถาวร: ตอนโจมตี โจมตีมอนสเตอร์ทุกใบในสนามและผู้เล่นศัตรูด้วย (เลือกได้ว่าต้อง Link Attack)", hint: "ใส่ 1" },
   { value: "extraItemSlot", label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น (ใส่ไอเทมได้หลายใบ)", hint: "เพิ่มกี่ช่อง" },
@@ -247,6 +257,8 @@ export interface AutoEffect {
   redAttr?: string;                        // callCostReduce: คุณสมบัติของการ์ดบนสนาม (หลายค่าคั่น ,) — เจอใบใดใบหนึ่งก็ลด (ใช้ "หรือ" กับชื่อ)
   noStandMode?: "turn" | "next";           // ระยะเวลาห้าม Stand: turn = จนจบเทิร์นนี้ (ค่าเริ่มต้น) · next = รวมถึงช่วง Stand ต้นเทิร์นถัดไปของเจ้าของการ์ด (Stand ไม่ได้ 1 รอบ)
   noStand?: boolean;                       // ใช้กับ Rest / Nullify: การ์ดที่เลือกนั้นไม่สามารถ Stand ได้ในเทิร์นนี้ด้วย (ใช้ตัวที่เลือกเดียวกัน ไม่ต้องเลือกซ้ำ)
+  redWorlds?: string[];                    // protectDestroy: World (Flag id) ที่ตรงเงื่อนไข — การ์ดที่มี World ใด World หนึ่ง (รวม Dual World) ตรง
+  protectScope?: "all" | "effect" | "battle"; // protectDestroy: กันการทำลายจาก all = ทุกแบบ (ค่าเริ่มต้น) · effect = ความสามารถ/เอฟเฟกต์ · battle = การต่อสู้
   requireLink?: boolean;                   // sweepAttack: true = ความสามารถนี้ทำงานเฉพาะตอน Link Attack (การ์ดนี้ร่วมโจมตีกับการ์ดอื่น) · ไม่ใส่/false = โจมตีเดี่ยวก็ทำงาน
   callOver?: boolean;                    // callSelf: คอลลงทับมอนสเตอร์ที่อยู่บนสนามได้ (ใบเดิมถูกแทนที่ ไม่ถือว่าถูกทำลาย)
   callOverTo?: "drop" | "soul";          // callSelf + callOver: มอนสเตอร์ใบเดิมไปไหน (สุสาน = ค่าเริ่มต้น / เข้า Soul ของการ์ดที่คอลลงมาใหม่)
@@ -307,14 +319,31 @@ export type SkillCondKind =
   | "soul"                    // จำนวน Soul ของการ์ดใบนี้
   | "monsters" | "oppMonsters" // จำนวนมอนสเตอร์บนสนาม
   | "fieldHas"                // มีการ์ดที่ชื่อ/คุณสมบัติตรงอยู่บนสนาม (กี่ใบ ตาม op/value)
-  | "myTurn";                 // value 1 = เป็นเทิร์นของเรา · 0 = เป็นเทิร์นศัตรู
+  | "myTurn"                  // value 1 = เป็นเทิร์นของเรา · 0 = เป็นเทิร์นศัตรู
+  | "counter"                 // จำนวนครั้งที่เหตุการณ์เกิดขึ้น (ดู counter/scope) เช่น เราโจมตีไปกี่ครั้งในเทิร์นนี้
+  | "selfCritical" | "selfPower" | "selfDefense" // ค่าปัจจุบัน (รวมบัฟ) ของการ์ดใบนี้
+  | "selfState"               // สถานะการ์ดใบนี้: 1 = Stand · 0 = Rest
+  | "items"                   // จำนวนไอเทมของเรา
+  | "buddyCalled"             // 1 = เราคอล Buddy แล้ว · 0 = ยังไม่คอล
+  | "dropHas" | "handHas";    // มีการ์ดชื่อ/คุณสมบัติตรงอยู่ในสุสาน / บนมือของเรา (กี่ใบ ตาม op/value)
+export type CounterKey = "atk" | "hit" | "spell" | "call" | "dmg" | "destroyed";
+export const COUNTER_LABELS: { value: CounterKey; label: string }[] = [
+  { value: "atk", label: "เราโจมตี (ตี)" },
+  { value: "hit", label: "เราถูกโจมตี (โดนตี)" },
+  { value: "spell", label: "เราร่ายเวท/Impact" },
+  { value: "call", label: "เราลงมอนสเตอร์" },
+  { value: "dmg", label: "เราได้รับดาเมจ" },
+  { value: "destroyed", label: "มอนสเตอร์ของเราถูกทำลาย" },
+];
 export interface SkillCond {
   kind: SkillCondKind;
   op?: "gte" | "lte" | "eq";   // ค่าเริ่มต้น gte (มากกว่าหรือเท่ากับ)
   value: number;
   where?: "own" | "opponent" | "any";   // fieldHas: ตรวจสนามฝั่งไหน (ค่าเริ่มต้น own)
   match?: "attr" | "name";              // fieldHas
-  text?: string;                        // fieldHas: ชื่อ/คุณสมบัติ (หลายค่าคั่น , = ตรงอย่างใดอย่างหนึ่ง)
+  text?: string;                        // fieldHas/dropHas/handHas: ชื่อ/คุณสมบัติ (หลายค่าคั่น , = ตรงอย่างใดอย่างหนึ่ง)
+  counter?: CounterKey;                 // counter: เหตุการณ์ที่นับ
+  scope?: "turn" | "game";              // counter: นับเฉพาะเทิร์นนี้ (ค่าเริ่มต้น) หรือทั้งเกม
 }
 export const COND_KIND_LABELS: { value: SkillCondKind; label: string }[] = [
   { value: "life", label: "Life ของเรา" }, { value: "oppLife", label: "Life ของศัตรู" },
@@ -326,6 +355,15 @@ export const COND_KIND_LABELS: { value: SkillCondKind; label: string }[] = [
   { value: "monsters", label: "มอนสเตอร์บนสนามของเรา" }, { value: "oppMonsters", label: "มอนสเตอร์บนสนามของศัตรู" },
   { value: "fieldHas", label: "มีการ์ด (ชื่อ/คุณสมบัติ) บนสนาม" },
   { value: "myTurn", label: "เทิร์นของใคร (1 = เรา, 0 = ศัตรู)" },
+  { value: "counter", label: "จำนวนครั้งที่เกิดเหตุการณ์ (ตี / โดนตี / ร่ายเวท ...)" },
+  { value: "selfCritical", label: "Critical ของการ์ดใบนี้" },
+  { value: "selfPower", label: "Power ของการ์ดใบนี้" },
+  { value: "selfDefense", label: "Defense ของการ์ดใบนี้" },
+  { value: "selfState", label: "สถานะการ์ดใบนี้ (1 = Stand, 0 = Rest)" },
+  { value: "items", label: "จำนวนไอเทมของเรา" },
+  { value: "buddyCalled", label: "คอล Buddy แล้ว (1 = แล้ว, 0 = ยัง)" },
+  { value: "dropHas", label: "มีการ์ด (ชื่อ/คุณสมบัติ) ในสุสานของเรา" },
+  { value: "handHas", label: "มีการ์ด (ชื่อ/คุณสมบัติ) บนมือของเรา" },
 ];
 
 // ตัวกรอง "การ์ดที่เป็นเหตุการณ์" สำหรับทริกเกอร์ onOwnCast / onOppCast / onAllyCall / onAllyDestroyed
@@ -545,6 +583,7 @@ export interface PlayerState {
   gaugePile: string[]; // การ์ดในเกจ (คว่ำ) เวลาจ่ายเกจจะย้ายไปสุสาน
   deck: string[]; // remaining card ids
   hand: string[];
+  cnt?: { game: Record<string, number>; turnNo: number; turn: Record<string, number> }; // ตัวนับเหตุการณ์ (ตี/โดนตี/ร่ายเวท/ ...) สำหรับเงื่อนไข "จำนวนครั้ง" — ดู bumpCounter
   handMods?: (HandMod | null)[]; // Sandbox: ค่าที่ปรับเองของการ์ดในมือ (index ตรงกับ hand) — ดูแลให้ตรงกันโดย reconcileHandMods
   dropZone: string[];
   setZone: string[];

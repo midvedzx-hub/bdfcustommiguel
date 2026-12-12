@@ -1,8 +1,8 @@
 import { condBuffAmounts, deckBuddies, SOUL_GRANT_KEYWORDS } from "@/types";
 import type {
-  CallZone, StatSrc, GameState, PlayerState, HandMod, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect, SkillCond,
+  CallZone, StatSrc, GameState, PlayerState, HandMod, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect, SkillCond, CounterKey,
 } from "@/types";
-import { DEFAULT_RULES, TRIGGER_LABELS, callCostAmounts, canTransform, transformCostAmounts, isMonsterImpact, matchesType, callSelfEffect, withCallCostReduced } from "@/types";
+import { DEFAULT_RULES, TRIGGER_LABELS, callCostAmounts, canTransform, transformCostAmounts, isMonsterImpact, matchesType, callSelfEffect, withCallCostReduced, cardWorldIds } from "@/types";
 import { uid } from "@/storage";
 import { skillLines, condText } from "@/game/helpers";
 
@@ -405,13 +405,49 @@ export function setSoulguardAuto(state: GameState, side: Side, on: boolean): Gam
   return g;
 }
 
+// ความสามารถถาวร "protectDestroy": มีการ์ดบนสนามของ side (ที่ความสามารถยังไม่ถูก Nullify) คุ้มครองการ์ด fc ที่ชื่อ/คุณสมบัติ/World ตรงเงื่อนไข ไม่ให้ถูกทำลาย
+// via = "effect" (จากความสามารถ) หรือ "battle" (จากการต่อสู้) — คืนชื่อการ์ดตัวให้การคุ้มครอง (หรือ null ถ้าไม่มี)
+function destroyProtector(g: GameState, side: Side, target: FieldCard, via: "effect" | "battle"): string | null {
+  const tc = cardOfFc(target);
+  if (!tc) return null;
+  const worlds = cardWorldIds(tc);
+  for (const holder of fieldCardsOf(g[side])) {
+    const hc = cardOfFc(holder);
+    if (!hc) continue;
+    for (const sk of [...(hc.autoSkills ?? []), ...(holder.grantedSkills ?? []), ...(holder.tempGrantedSkills ?? [])]) {
+      if (sk.trigger !== "continuous" || !skillWorks(holder, sk)) continue;
+      for (const e of sk.effects) {
+        if (e.type !== "protectDestroy") continue;
+        const scope = e.protectScope ?? "all";
+        if (scope !== "all" && scope !== via) continue;
+        const names = splitAlts(e.redName), attrs = splitAlts(e.redAttr), ws = e.redWorlds ?? [];
+        if (names.length === 0 && attrs.length === 0 && ws.length === 0) continue;
+        if (names.some(a => altHas(tc.name, a)) || attrs.some(a => altHas(tc.attribute, a)) || ws.some(w => worlds.includes(w))) return hc.name;
+      }
+    }
+  }
+  return null;
+}
+
 // via = "battle" ทำลายจากการต่อสู้ (กันด้วย Battle Proof) · "effect" (ค่าเริ่มต้น) ทำลายจากความสามารถ/เอฟเฟกต์ของการ์ดคู่แข่ง (กันด้วย "ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้")
-function mDestroyMonster(g: GameState, side: Side, monsterUid: string, via: "effect" | "battle" = "effect"): boolean {
+// การทำลายหลายใบพร้อมกัน (เอฟเฟกต์เลือกเป้าหมายหลายใบ): คิดการคุ้มครองของทุกใบ "ก่อน" ทำลายใครเลย — ไม่งั้นถ้าตัวให้การคุ้มครองถูกทำลายก่อน ใบที่เหลือจะหมดการคุ้มครองกลางคัน
+function shieldSnapshot(g: GameState, side: Side, uids: string[], via: "effect" | "battle" = "effect"): Map<string, string> {
+  const out = new Map<string, string>();
+  uids.forEach(u => {
+    const fc = findFc(g[side], u);
+    const by = fc ? destroyProtector(g, side, fc, via) : null;
+    if (by) out.set(u, by);
+  });
+  return out;
+}
+function mDestroyMonster(g: GameState, side: Side, monsterUid: string, via: "effect" | "battle" = "effect", pre?: Map<string, string>): boolean {
   const p = g[side];
   const m = p.monsters.find(x => x.uid === monsterUid);
   if (!m) return false;
   const card = cardOfFc(m);
   if (via === "effect" && isIndestructible(m, card)) { log(g, `${card!.name} ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้ — รอด!`); return false; }
+  const shieldedBy = pre ? pre.get(monsterUid) ?? null : destroyProtector(g, side, m, via);
+  if (shieldedBy) { log(g, `${card!.name} ไม่ถูกทำลาย — ได้รับการคุ้มครองจาก ${shieldedBy}`); return false; }
   if (trySoulguard(g, side, m, card, "การถูกทำลาย")) return false;
 
   fx(g, { k: "destroy", side, uid: m.uid, cardId: m.cardId, pos: m.position });
@@ -420,12 +456,13 @@ function mDestroyMonster(g: GameState, side: Side, monsterUid: string, via: "eff
   offerLeaveSoul(g, side, m.soul, "drop");
   log(g, `${card?.name ?? "มอนสเตอร์"} ถูกทำลาย`);
   if (card) applyEffects(g, side, card, "onDestroyed");
-  if (card) fireFieldTriggers(g, side, "onAllyDestroyed", card); // มอนสเตอร์ใบอื่นของเราที่ตอบสนอง
+  bumpCounter(g, side, "destroyed");
+  if (card) { fireFieldTriggers(g, side, "onAllyDestroyed", card); fireFieldTriggers(g, other(side), "onEnemyDestroyed", card); } // มอนสเตอร์ใบอื่นที่ตอบสนอง
   // Lifelink: เมื่อการ์ดนี้ตาย เจ้าของโดนดาเมจตามค่า Lifelink
   const ll = card ? keywordValueActive(m, card, "lifelink") : 0;
   if (ll > 0 && !g.winner) {
     log(g, `Lifelink! ${card!.name} ตาย → ${nameOf(side)} โดนดาเมจ ${ll}`);
-    mLife(g, side, -ll);
+    takeDamage(g, side, ll);
   }
   return true;
 }
@@ -579,6 +616,15 @@ function evalCond(g: GameState, side: Side, ctx: SkillCtx, c: SkillCond): boolea
     case "monsters": return cmpNum(me.monsters.length, c.op, v);
     case "oppMonsters": return cmpNum(op.monsters.length, c.op, v);
     case "myTurn": return (g.currentTurn === side) === (v >= 1);
+    case "counter": return cmpNum(getCounter(g, side, c.counter ?? "atk", c.scope ?? "turn"), c.op, v);
+    case "selfCritical": return !!ctx.fc && cmpNum(statsOf(ctx.fc).critical, c.op, v);
+    case "selfPower": return !!ctx.fc && cmpNum(statsOf(ctx.fc).power, c.op, v);
+    case "selfDefense": return !!ctx.fc && cmpNum(statsOf(ctx.fc).defense, c.op, v);
+    case "selfState": return !!ctx.fc && ((ctx.fc.state === "stand") === (v >= 1));
+    case "items": return cmpNum(itemsOf(me).length, c.op, v);
+    case "buddyCalled": return !!me.buddyCalledThisGame === (v >= 1);
+    case "dropHas": return cmpNum(me.dropZone.filter(id => textMatchesCard(getCard(id), c.match, c.text)).length, c.op, Math.max(0, v));
+    case "handHas": return cmpNum(me.hand.filter(id => textMatchesCard(getCard(id), c.match, c.text)).length, c.op, Math.max(0, v));
     case "fieldHas": {
       const pools = c.where === "opponent" ? [op] : c.where === "any" ? [me, op] : [me];
       const n = pools.reduce((s, q) => s + fieldCardsOf(q).filter(f => textMatchesCard(cardOfFc(f), c.match, c.text)).length, 0);
@@ -587,6 +633,28 @@ function evalCond(g: GameState, side: Side, ctx: SkillCtx, c: SkillCond): boolea
     default: return true;
   }
 }
+// ตัวนับเหตุการณ์ของผู้เล่น (นับทั้งเกม + นับต่อเทิร์น — รีเซ็ตเองเมื่อ g.turn เปลี่ยน)
+function bumpCounter(g: GameState, side: Side, key: CounterKey, by = 1) {
+  const p = g[side];
+  const c = p.cnt ?? (p.cnt = { game: {}, turnNo: g.turn, turn: {} });
+  if (c.turnNo !== g.turn) { c.turnNo = g.turn; c.turn = {}; }
+  c.game[key] = (c.game[key] ?? 0) + by;
+  c.turn[key] = (c.turn[key] ?? 0) + by;
+}
+export function getCounter(g: GameState, side: Side, key: CounterKey, scope: "turn" | "game" = "turn"): number {
+  const c = g[side].cnt;
+  if (!c) return 0;
+  if (scope === "game") return c.game[key] ?? 0;
+  return c.turnNo === g.turn ? c.turn[key] ?? 0 : 0;
+}
+// ผู้เล่นได้รับดาเมจ n: ลด Life + นับ + ให้การ์ดบนสนามที่มี “เมื่อเราได้รับดาเมจ” ตอบสนอง (ยังไม่แพ้เท่านั้น)
+function takeDamage(g: GameState, side: Side, n: number) {
+  if (n <= 0) return;
+  mLife(g, side, -n);
+  bumpCounter(g, side, "dmg");
+  if (!g.winner) fireFieldTriggers(g, side, "onDamaged");
+}
+
 // ตรวจว่าสกิลนี้ "ผ่านเงื่อนไข" หรือไม่ (ตัวกรองเหตุการณ์ไม่ผ่าน = เงียบ ๆ ไม่ทำงาน · เงื่อนไขเพิ่มเติมไม่ผ่าน = ลงบันทึกให้เห็น)
 export function skillGateOk(g: GameState, side: Side, card: Card, sk: AutoSkill, ctx: SkillCtx): boolean {
   if (sk.event) {
@@ -606,9 +674,10 @@ const gameBusy = (g: GameState) => !!(g.pendingTarget || g.pendingLook || g.pend
 // ทริกเกอร์ที่ "การ์ดอื่นบนสนาม" ตอบสนองต่อเหตุการณ์ (ร่ายเวท / ลงมอนสเตอร์ / มอนสเตอร์ถูกทำลาย)
 // owner = เจ้าของการ์ดที่ตอบสนอง · eventCard = การ์ดที่เป็นเหตุการณ์ · exceptUid = ข้ามการ์ดใบนี้ (เช่น ใบที่เพิ่งลง)
 // หมายเหตุ: ถ้ามีการรอเลือกค้างอยู่ (เช่น เวทที่ต้องเลือกเป้าหมาย) การตอบสนองจะถูกข้ามพร้อมบันทึก ไม่ให้ชนกัน
-function fireFieldTriggers(g: GameState, owner: Side, trigger: AutoTrigger, eventCard: Card, exceptUid?: string) {
+function fireFieldTriggers(g: GameState, owner: Side, trigger: AutoTrigger, eventCard?: Card, exceptUid?: string | string[]) {
   const reacts = (c: Card | undefined) => !!c && (c.autoSkills ?? []).some(sk => sk.trigger === trigger);
-  const fcs = fieldCardsOf(g[owner]).filter(f => f.uid !== exceptUid && reacts(cardOfFc(f)));
+  const skip = Array.isArray(exceptUid) ? exceptUid : exceptUid ? [exceptUid] : [];
+  const fcs = fieldCardsOf(g[owner]).filter(f => !skip.includes(f.uid) && reacts(cardOfFc(f)));
   const sets = g[owner].setZone.filter(id => { const c = getCard(id); return !!c && hasSetKeyword(c) && reacts(c); });
   if (fcs.length + sets.length === 0) return;
   if (gameBusy(g)) { log(g, `(ความสามารถ “${TRIGGER_LABELS.find(t => t.value === trigger)?.label ?? trigger}” ของ ${nameOf(owner)} ข้ามไป เพราะกำลังรอเลือกอยู่)`); return; }
@@ -621,6 +690,7 @@ function fireFieldTriggers(g: GameState, owner: Side, trigger: AutoTrigger, even
 }
 // เวท/Impact ถูกร่ายสำเร็จ (ไม่ถูกยกเลิก)
 function fireCastTriggers(g: GameState, caster: Side, card: Card) {
+  bumpCounter(g, caster, "spell");
   fireFieldTriggers(g, caster, "onOwnCast", card);
   fireFieldTriggers(g, other(caster), "onOppCast", card);
 }
@@ -701,7 +771,7 @@ function runSkills(
           return;
         }
         log(g, `${card.name}: ทำลายมอนสเตอร์ศัตรูที่ Defense ${limit} หรือต่ำกว่า`);
-        cands.forEach(m => mDestroyMonster(g, opp, m.uid));
+        { const pre = shieldSnapshot(g, opp, cands.map(m => m.uid)); cands.forEach(m => mDestroyMonster(g, opp, m.uid, "effect", pre)); }
         continue;
       }
       if (eff.type === "callFromZone" || eff.type === "equipItemFromZone") {
@@ -731,7 +801,7 @@ function runSkills(
           if (cut > 0) log(g, `ลดดาเมจจาก ${card.name}: ${n} → ${n - cut}${counterCut > 0 && damageCutOf(g, opp) > 0 ? " (Counter + ความสามารถถาวร)" : counterCut > 0 ? " (Counter)" : " (ความสามารถถาวร)"}`);
           if (n - cut <= 0) { log(g, `${card.name} ทำดาเมจตรงไม่ได้ — ถูกลดเหลือ 0`); break; }
           log(g, `${card.name} ทำดาเมจตรง ${n - cut}`);
-          mLife(g, opp, -(n - cut));
+          takeDamage(g, opp, n - cut);
           break;
         }
         case "destroyOpponentMonster": {
@@ -739,7 +809,7 @@ function runSkills(
           const targets = [...g[opp].monsters]
             .sort((a, b) => order.indexOf(a.position) - order.indexOf(b.position))
             .slice(0, n);
-          targets.forEach(m => mDestroyMonster(g, opp, m.uid));
+          { const pre = shieldSnapshot(g, opp, targets.map(m => m.uid)); targets.forEach(m => mDestroyMonster(g, opp, m.uid, "effect", pre)); }
           break;
         }
         case "destroyWeaker": {
@@ -771,11 +841,14 @@ function runSkills(
           const setIdx = scopeAll ? g[opp].setZone.map((id, i) => (weakerSet(id) ? i : -1)).filter(i => i >= 0) : [];
           log(g, `${card.name}: ทำลาย${scopeAll ? "การ์ดทั้งหมด (มอนสเตอร์/ไอเทม/การ์ด Set)" : "มอนสเตอร์"}ของศัตรูที่ค่าน้อยกว่า ${label} (${victims.length + hitItems.length + setIdx.length} ใบ)`);
           let destroyed = 0; // นับเฉพาะใบที่ถูกทำลายได้จริง (ใบที่รอดจาก Soulguard / ไม่สามารถถูกทำลายฯ ไม่นับ)
-          victims.forEach(u => { if (mDestroyMonster(g, opp, u)) destroyed++; });
+          const preShield = shieldSnapshot(g, opp, [...victims, ...hitItems.map(i => i.uid)]);
+          victims.forEach(u => { if (mDestroyMonster(g, opp, u, "effect", preShield)) destroyed++; });
           [...setIdx].sort((a, b) => b - a).forEach(i => { if (mDestroySet(g, opp, i)) destroyed++; }); // ทำลายจากท้ายไปหน้า index จะได้ไม่เลื่อน
           hitItems.forEach(itemFc => {
             const ic = cardOfFc(itemFc);
+            const itemShield = preShield.get(itemFc.uid) ?? null;
             if (isIndestructible(itemFc, ic)) log(g, `${ic?.name ?? "ไอเทม"} ไม่สามารถถูกทำลายจากความสามารถของการ์ดคู่แข่งได้ — รอด!`);
+            else if (itemShield) log(g, `${ic?.name ?? "ไอเทม"} ไม่ถูกทำลาย — ได้รับการคุ้มครองจาก ${itemShield}`);
             else {
               g[opp].dropZone.push(itemFc.cardId, ...itemFc.soul);
               detachItem(g[opp], itemFc.uid);
@@ -788,7 +861,7 @@ function runSkills(
             const dmgFull = perKill * destroyed;
             const dmg = Math.max(0, dmgFull - damageCutOf(g, opp));
             log(g, `${card.name}: ทำลายได้จริง ${destroyed} ใบ × ${perKill} → ยิงดาเมจตรง ${dmgFull} ใส่ผู้เล่นศัตรู${dmg !== dmgFull ? ` → ลดเหลือ ${dmg} (ความสามารถถาวรของศัตรู)` : ""}`);
-            if (dmg > 0) mLife(g, opp, -dmg);
+            if (dmg > 0) takeDamage(g, opp, dmg);
           } else if (perKill > 0 && destroyed === 0) {
             log(g, `${card.name}: ไม่มีการ์ดถูกทำลาย จึงไม่ยิงดาเมจ`);
           }
@@ -1801,6 +1874,7 @@ function placeCalled(g: GameState, side: Side, cardId: string, card: Card, posit
     log(g, `Buddy Call "${card.name}"! ได้รับ Buddy Gift`);
     if (g.rules.buddyCallLife > 0) mLife(g, side, g.rules.buddyCallLife);
   }
+  bumpCounter(g, side, "call");
   applyEffects(g, side, card, "onCall", { fc });
   if (isBuddyCall) applyEffects(g, side, card, "onBuddyCall", { fc });
   fireFieldTriggers(g, side, "onAllyCall", card, fc.uid); // มอนสเตอร์ใบอื่นของเราที่ตอบสนองต่อการลงสนาม
@@ -3466,11 +3540,18 @@ function resolveBattle(g: GameState) {
 
   // หลังจังหวะ Counter: เอฟเฟกต์ "เมื่อโจมตี" ของผู้โจมตีทำงาน (เช่น ทำลายมอนสเตอร์ศัตรู) ก่อนคิดดาเมจ
   if (!b.triggered) {
+    bumpCounter(g, side, "atk");       // Link Attack นับเป็นการโจมตี 1 ครั้ง
+    bumpCounter(g, oppSide, "hit");
     parts.forEach(({ fc, card }) => {
       applyEffects(g, side, card, "onAttack", { fc });
       fireSet(g, side, "onAttack", { fc });
     });
     if (g.winner) return;
+    if (parts[0]) {
+      // การ์ดอื่นของเราที่ตอบสนองต่อการโจมตี / การ์ดฝั่งศัตรูที่ตอบสนองต่อการ "โดนตี"
+      fireFieldTriggers(g, side, "onAllyAttack", parts[0].card, parts.map(x => x.fc.uid));
+      fireFieldTriggers(g, oppSide, "onAttacked", parts[0].card);
+    }
     if (g.pendingLook || g.pendingSoul || g.pendingTarget || g.pendingZoneCall) {
       // ต้องรอผู้เล่นเลือกก่อน: คงการต่อสู้ไว้ (ไม่เปิดหน้าต่าง Counter ซ้ำ) แล้วค่อยคิดดาเมจหลังเลือกเสร็จ
       g.battle = { ...b, triggered: true };
@@ -3532,7 +3613,7 @@ function resolveBattle(g: GameState) {
       if (penetrate && penetrateOk && !g.winner) {
         const pen = dmgAfter(total.critical);
         log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${pen} (ลด ${cutBy})` : ""}`);
-        if (pen > 0) mLife(g, oppSide, -pen);
+        if (pen > 0) takeDamage(g, oppSide, pen);
         if (pen > 0 && !g.winner) parts.forEach(({ fc, card }) => {
           const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
           if (alive) { applyEffects(g, side, card, "onDamage", { fc }); fireSet(g, side, "onDamage", { fc }); }
@@ -3552,7 +3633,7 @@ function resolveBattle(g: GameState) {
       if (guardDef > 0) log(g, `${guardCard!.name} ป้องกันไม่ไหว (Power ${total.power} ≥ Def ${guardDef})`);
       const dealt = dmgAfter(total.critical);
       log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${dealt} (ลด ${cutBy})` : ""}${linkNote}`);
-      if (dealt > 0) mLife(g, oppSide, -dealt);
+      if (dealt > 0) takeDamage(g, oppSide, dealt);
       if (dealt > 0 && !g.winner) parts.forEach(({ fc, card }) => {
         const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
         if (alive) { applyEffects(g, side, card, "onDamage", { fc }); fireSet(g, side, "onDamage", { fc }); }

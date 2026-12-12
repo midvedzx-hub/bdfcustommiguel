@@ -46,6 +46,7 @@ const META: Record<string, { g: Group; q: string }> = {
   callCostReduce: { g: G_BUFF, q: "ลด call cost ค่าลง ลดต้นทุน" },
   soulCond: { g: G_BUFF, q: "soul โซล ถ้ามีการ์ด X ใบ บัฟ คีย์เวิร์ด เงื่อนไขโซล" },
 
+  protectDestroy: { g: G_DEF, q: "ไม่ถูกทำลาย คุ้มครอง การ์ดอื่น ไม่ถูกทำลาย ชื่อ คุณสมบัติ world ขณะอยู่ในสนาม ถาวร indestructible protect กัน" },
   damageShield: { g: G_DEF, q: "ความเสียหายที่ได้รับลดลง ลดดาเมจ ลดความเสียหาย ขณะอยู่ในสนาม ถาวร damage reduction shield ป้องกัน" },
   sweepAttack: { g: G_ATK, q: "โจมตีทุกใบ โจมตีทั้งสนาม มอนสเตอร์ทุกตัว และผู้เล่น link attack sweep attack all ทั้งหมด" },
   penetrate: { g: G_ATK, q: "ทะลวง penetrate โจมตีผู้เล่น" },

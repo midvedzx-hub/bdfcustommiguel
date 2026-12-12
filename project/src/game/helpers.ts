@@ -1,6 +1,6 @@
 import type { Flag, Card, AutoSkill, AutoEffect, SkillCond } from "@/types";
-import { getCustomKeywords } from "@/storage";
-import { TRIGGER_LABELS, COND_KIND_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
+import { getCustomKeywords, lookupFlag } from "@/storage";
+import { TRIGGER_LABELS, COND_KIND_LABELS, COUNTER_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 
 export function getFlagColor(flag?: Flag | null): string {
@@ -76,6 +76,14 @@ export function effectText(e: AutoEffect): string {
       const zs = (e.callZones && e.callZones.length ? e.callZones : ["hand", "drop", "deck"]).map(z => (z === "drop" ? "สุสาน" : z === "hand" ? "มือ" : "เด็ค")).join("หรือ");
       const txt = (e.condText ?? "").trim();
       return `ติดตั้งไอเทม${txt ? `ที่มี${e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ"} “${txt}” ` : ""}จาก${zs}เพิ่ม ${v} ใบ โดยไม่ทับไอเทมเดิม${e.payCallCost ? " (จ่าย Call Cost)" : " (ไม่จ่าย Call Cost)"}`;
+    }
+    case "protectDestroy": {
+      const nm = (e.redName ?? "").split(",").map(x => x.trim()).filter(Boolean).map(x => `ชื่อ “${x}”`);
+      const at = (e.redAttr ?? "").split(",").map(x => x.trim()).filter(Boolean).map(x => `คุณสมบัติ “${x}”`);
+      const wd = (e.redWorlds ?? []).map(id => lookupFlag(id)?.name).filter(Boolean).map(x => `World “${x}”`);
+      const w = [...nm, ...at, ...wd].join(" หรือ ") || "(ยังไม่ได้ใส่เงื่อนไข)";
+      const sc = e.protectScope === "effect" ? "จากความสามารถ" : e.protectScope === "battle" ? "จากการต่อสู้" : "";
+      return `ถ้าการ์ดนี้อยู่ในสนาม การ์ดของเราที่มี${w} จะไม่ถูกทำลาย${sc ? sc : ""}`;
     }
     case "damageShield": return `ขณะการ์ดนี้อยู่ในสนาม ความเสียหายที่เราได้รับลดลง ${v} หน่วย (ต่อครั้ง)`;
     case "sweepAttack": return `ตอนโจมตี การ์ดนี้โจมตีมอนสเตอร์ทุกใบในสนามศัตรู (ทีละใบ) และโจมตีผู้เล่นศัตรูด้วย${e.requireLink ? " — ทำงานเฉพาะตอน Link Attack" : ""}`;
@@ -188,6 +196,16 @@ export function condText(c: SkillCond): string {
   const label = COND_KIND_LABELS.find(k => k.value === c.kind)?.label ?? c.kind;
   const op = OP_SYMBOL[c.op ?? "gte"];
   if (c.kind === "myTurn") return c.value >= 1 ? "เป็นเทิร์นของเรา" : "เป็นเทิร์นของศัตรู";
+  if (c.kind === "selfState") return c.value >= 1 ? "การ์ดนี้ Stand อยู่" : "การ์ดนี้ Rest อยู่";
+  if (c.kind === "buddyCalled") return c.value >= 1 ? "คอล Buddy แล้ว" : "ยังไม่ได้คอล Buddy";
+  if (c.kind === "counter") {
+    const nm = COUNTER_LABELS.find(k => k.value === (c.counter ?? "atk"))?.label ?? "";
+    return `${nm}${c.scope === "game" ? "ทั้งเกม" : "ในเทิร์นนี้"} ${op} ${c.value} ครั้ง`;
+  }
+  if (c.kind === "dropHas" || c.kind === "handHas") {
+    const t = (c.text ?? "").trim();
+    return `${c.kind === "dropHas" ? "สุสาน" : "มือ"}ของเรามีการ์ด${t ? `${c.match === "name" ? "ชื่อ" : "คุณสมบัติ"} “${t}”` : ""} ${op} ${c.value} ใบ`;
+  }
   if (c.kind === "fieldHas") {
     const who = c.where === "opponent" ? "ของศัตรู" : c.where === "any" ? "ของทั้งสองฝ่าย" : "ของเรา";
     const t = (c.text ?? "").trim();
@@ -361,6 +379,11 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "ร่าย: ทำลายมอนสเตอร์ที่ Defense 5000 หรือต่ำกว่า", skill: { trigger: "onCast", effects: [{ type: "destroyDefenseLE", value: 5000 }] } },
   { label: "เมื่อเราร่ายเวท (คุณสมบัติ X) → จั่ว 1", skill: { trigger: "onOwnCast", event: { cardType: "Spell", match: "attr", text: "X" }, effects: [{ type: "draw", value: 1 }] } },
   { label: "ถ้า Life เรา ≤ 3 → จั่ว 1 (ตอนลงสนาม)", skill: { trigger: "onCall", when: [{ kind: "life", op: "lte", value: 3 }], effects: [{ type: "draw", value: 1 }] } },
+  { label: "เมื่อเราตีครบ 3 ครั้งในเทิร์นนี้ → จั่ว 1", skill: { trigger: "onAllyAttack", when: [{ kind: "counter", counter: "atk", scope: "turn", op: "eq", value: 3 }], effects: [{ type: "draw", value: 1 }] } },
+  { label: "เมื่อเราโดนตีครบ 2 ครั้ง (ทั้งเกม) → เพิ่มเกจ 1", skill: { trigger: "onAttacked", when: [{ kind: "counter", counter: "hit", scope: "game", op: "eq", value: 2 }], effects: [{ type: "addGauge", value: 1 }] } },
+  { label: "เมื่อกำลังจะตาย (Life ≤ 2 ตอนโดนดาเมจ) → จั่ว 2", skill: { trigger: "onDamaged", when: [{ kind: "life", op: "lte", value: 2 }], effects: [{ type: "draw", value: 2 }] } },
+  { label: "เมื่อโจมตีและการ์ดนี้ Critical ≥ 3 → จั่ว 1", skill: { trigger: "onAttack", when: [{ kind: "selfCritical", op: "gte", value: 3 }], effects: [{ type: "draw", value: 1 }] } },
+  { label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม ดาเมจที่เราได้รับลด 1", skill: { trigger: "continuous", effects: [{ type: "damageShield", value: 1 }] } },
   { label: "ร่าย: ทำลายมอนสเตอร์ 1", skill: { trigger: "onCast", effects: [{ type: "destroyOpponentMonster", value: 1 }] } },
   { label: "ร่าย: ฟื้น Life 2", skill: { trigger: "onCast", effects: [{ type: "addLife", value: 2 }] } },
 ];
@@ -392,5 +415,9 @@ export const TRIGGER_HELP: Record<string, string> = {
   onOppCast: "ทำงานเมื่อศัตรูร่ายเวท/Impact ขณะการ์ดนี้อยู่บนสนามของเรา (หลังเวทนั้นไม่ถูกยกเลิก)",
   onAllyCall: "ทำงานเมื่อเราลงมอนสเตอร์ใบอื่นลงสนาม ขณะการ์ดนี้อยู่บนสนาม",
   onAllyDestroyed: "ทำงานเมื่อมอนสเตอร์ใบอื่นของเราถูกทำลาย ขณะการ์ดนี้ยังอยู่บนสนาม",
+  onAllyAttack: "ทำงานเมื่อมอนสเตอร์ใบอื่นของเราโจมตี (หลังผ่านจังหวะ Counter และการโจมตีไม่ถูกยกเลิก) ขณะการ์ดนี้อยู่บนสนาม — ใช้คู่เงื่อนไข “จำนวนครั้ง: เราโจมตี” เพื่อทำ “เมื่อเราตีไป X ครั้ง”",
+  onAttacked: "ทำงานเมื่อศัตรูโจมตีเรา (ผู้เล่นหรือมอนสเตอร์ของเรา) ขณะการ์ดนี้อยู่บนสนาม — ใช้คู่เงื่อนไข “จำนวนครั้ง: เราถูกโจมตี” เพื่อทำ “เมื่อเราโดนตี X ครั้ง”",
+  onDamaged: "ทำงานเมื่อเราได้รับดาเมจ (Life ลดจากการโจมตี/เวท/เอฟเฟกต์) และยังไม่แพ้ — ใช้คู่เงื่อนไข “Life ของเรา ≤ N” เพื่อทำ “เมื่อกำลังจะตาย”",
+  onEnemyDestroyed: "ทำงานเมื่อมอนสเตอร์ของศัตรูถูกทำลาย (ด้วยเหตุใดก็ได้) ขณะการ์ดนี้อยู่บนสนามของเรา",
   continuous: "สกิลถาวร ทำงานตลอดที่การ์ดอยู่บนสนาม",
 };
