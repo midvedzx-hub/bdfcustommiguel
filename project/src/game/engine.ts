@@ -1091,10 +1091,15 @@ function runSkills(
         case "negateSpell":
           if (g.spellWindow) { g.spellWindow.negated = true; log(g, `${card.name} ยกเลิกเวทที่ศัตรูร่าย!`); }
           break;
+        case "searchToHand":
         case "namedToHand": {
           const nm = (eff.refName ?? "").trim().toLowerCase();
-          if (!nm) { log(g, `${card.name}: ยังไม่ได้ระบุชื่อการ์ดที่จะนำขึ้นมือ`); break; }
-          const zone = eff.fromZone ?? "drop";
+          const typeF = eff.filter && eff.filter !== "any" ? eff.filter : undefined;
+          if (!nm && !(eff.type === "searchToHand" && typeF)) { log(g, `${card.name}: ยังไม่ได้ระบุ${eff.type === "searchToHand" ? "ชนิดหรือชื่อ" : "ชื่อ"}การ์ดที่จะนำขึ้นมือ`); break; }
+          // ตรงเงื่อนไขไหม: ชื่อ (ถ้าระบุ) และชนิด (ถ้าระบุ — มอนสเตอร์ไม้ตายนับเป็น Impact ด้วย)
+          const hit = (id: string | undefined) => { const c = id ? getCard(id) : undefined; return !!c && matchesType(c, typeF) && (!nm || textHas(c.name, nm)); };
+          const what = nm ? `“${eff.refName?.trim()}”` : `${typeF ?? ""}`;
+          const zone = eff.fromZone ?? (eff.type === "searchToHand" ? "deck" : "drop");
           // โซนที่ค้นหา: fromZones (เลือกได้หลายที่ รวม “เกจ”) หรือค่าเดิม fromZone (สุสาน / เด็ค / สุสานแล้วเด็ค)
           const zonesSel: CallZone[] = eff.fromZones && eff.fromZones.length
             ? (["drop", "deck", "gauge"] as CallZone[]).filter(z => eff.fromZones!.includes(z as "drop" | "deck" | "gauge"))
@@ -1106,13 +1111,13 @@ function runSkills(
           let fromDeck = 0;
           {
             // มีให้เลือกมากกว่าจำนวนที่นำขึ้นมือได้ → ให้ผู้เล่นเลือกใบเอง (ไม่สุ่ม/ไม่หยิบอัตโนมัติ)
-            const probe = { side, cardId: card.id, kind: "Hand" as const, n: want, zones: zonesSel, condMatch: "name" as const, condText: eff.refName, shuffle: zonesSel.includes("deck"), usedDeck: false, holdSelf: isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id), cont: null };
+            const probe = { side, cardId: card.id, kind: "Hand" as const, n: want, zones: zonesSel, condMatch: nm ? ("name" as const) : undefined, condText: nm ? eff.refName : undefined, typeFilter: typeF, shuffle: zonesSel.includes("deck"), usedDeck: false, holdSelf: isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id), cont: null };
             const opts = zoneCallOptions(g, probe);
             if (opts.reduce((a, o) => a + o.count, 0) > want) {
               const restOfSkill = skill.effects.slice(ei + 1);
               const restSkills: AutoSkill[] = [...(restOfSkill.length > 0 ? [{ ...skill, effects: restOfSkill, when: undefined, event: undefined }] : []), ...skills.slice(si + 1)];
               g.pendingZoneCall = { ...probe, cont: restSkills.length > 0 ? { skills: restSkills, fcUid: ctx.fc?.uid } : null };
-              log(g, `${card.name}: ${nameOf(side)} เลือกการ์ด “${eff.refName?.trim()}” ${want} ใบจาก${zoneLabel} เพื่อนำขึ้นมือ`);
+              log(g, `${card.name}: ${nameOf(side)} เลือกการ์ด ${what} ${want} ใบจาก${zoneLabel} เพื่อนำขึ้นมือ`);
               return;
             }
           }
@@ -1121,23 +1126,23 @@ function runSkills(
             const selfIdx = isCastLike(card) && !ctx.fc && !pz.setZone.includes(card.id) ? pz.dropZone.lastIndexOf(card.id) : -1;
             for (let i = pz.dropZone.length - 1; i >= 0 && got.length < want; i--) {
               if (i === selfIdx) continue;
-              if (textHas(getCard(pz.dropZone[i])?.name, nm)) got.push(pz.dropZone.splice(i, 1)[0]);
+              if (hit(pz.dropZone[i])) got.push(pz.dropZone.splice(i, 1)[0]);
             }
           }
           if (zonesSel.includes("deck")) {
             for (let i = 0; i < pz.deck.length && got.length < want; ) {
-              if (textHas(getCard(pz.deck[i])?.name, nm)) { got.push(pz.deck.splice(i, 1)[0]); fromDeck++; } else i++;
+              if (hit(pz.deck[i])) { got.push(pz.deck.splice(i, 1)[0]); fromDeck++; } else i++;
             }
             if (fromDeck > 0) shuffleInPlace(pz.deck); // ค้นเด็คแล้วสับเด็ค
           }
           let fromGauge = 0;
           if (zonesSel.includes("gauge")) {
             for (let i = pz.gaugePile.length - 1; i >= 0 && got.length < want; i--) {
-              if (textHas(getCard(pz.gaugePile[i])?.name, nm)) { got.push(pz.gaugePile.splice(i, 1)[0]); fromGauge++; }
+              if (hit(pz.gaugePile[i])) { got.push(pz.gaugePile.splice(i, 1)[0]); fromGauge++; }
             }
             if (fromGauge > 0) syncGauge(pz);
           }
-          if (got.length === 0) { log(g, `${card.name}: ไม่พบการ์ด “${eff.refName?.trim()}” ใน${zoneLabel}`); break; }
+          if (got.length === 0) { log(g, `${card.name}: ไม่พบการ์ด ${what} ใน${zoneLabel}`); break; }
           pz.hand.push(...got);
           log(g, `${card.name}: นำ ${got.map(id => getCard(id)?.name ?? "การ์ด").join(", ")} ขึ้นมือ${fromDeck > 0 ? " (สับเด็ค)" : ""}${fromGauge > 0 ? ` (จากเกจ ${fromGauge} ใบ)` : ""}`);
           break;

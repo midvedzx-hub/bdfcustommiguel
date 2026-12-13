@@ -246,14 +246,22 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           <p className="basis-full text-slate-500">ใช้กับการ์ดมอนสเตอร์ · ใส่ในสกิลทริกเกอร์ “ถาวร (คีย์เวิร์ด)” · ตอนเริ่มเทิร์นเกมจะถามผู้เล่นว่าจะ Call หรือไม่ และเลือกช่องที่จะลง (ไม่จ่าย Call Cost แต่ยังต้องผ่านเงื่อนไขช่องว่าง / Size / การ์ดที่ต้องมีบนสนาม) · เฉพาะใบที่ลงได้จริงเท่านั้นที่จะถูกถาม · ถ้าอยู่ในสุสานหลายใบจะถามทีละใบ · ถ้า Call ตอนเทิร์นศัตรู ฝั่งเรากดเลือกเองในช่วงนั้น</p>
         </div>
       )}
-      {eff.type === "namedToHand" && (
+      {(eff.type === "namedToHand" || eff.type === "searchToHand") && (
         <div className="basis-full flex flex-wrap items-center gap-2 text-xs text-slate-300 pl-1">
-          <span>นำการ์ดชื่อ</span>
-          <input value={eff.refName ?? ""} onChange={e => onChange({ ...eff, refName: e.target.value })} placeholder="ชื่อการ์ดที่จะนำขึ้นมือ (พิมพ์บางส่วนได้)" className={`${num} !py-0.5 text-xs w-64`} />
+          {eff.type === "searchToHand" && (
+            <>
+              <span>ค้นการ์ดชนิด</span>
+              <select value={eff.filter ?? "any"} onChange={e => onChange({ ...eff, filter: e.target.value as CardFilter })} className={`${sel} !py-0.5 text-xs`}>
+                {DROP_FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
+              </select>
+            </>
+          )}
+          <span>{eff.type === "searchToHand" ? "ชื่อมีคำว่า" : "นำการ์ดชื่อ"}</span>
+          <input value={eff.refName ?? ""} onChange={e => onChange({ ...eff, refName: e.target.value })} placeholder={eff.type === "searchToHand" ? "ไม่บังคับ — เว้นว่าง = ทุกชื่อ (พิมพ์บางส่วนได้)" : "ชื่อการ์ดที่จะนำขึ้นมือ (พิมพ์บางส่วนได้)"} className={`${num} !py-0.5 text-xs w-64`} />
           <span>จาก</span>
           {(() => {
             // เลือกได้หลายโซน (สุสาน / กองเด็ค / เกจ) — ค่าเดิม fromZone จะถูกแปลงเป็นรายการนี้ให้อัตโนมัติ
-            const cur: ("drop" | "deck" | "gauge")[] = eff.fromZones && eff.fromZones.length ? eff.fromZones : eff.fromZone === "deck" ? ["deck"] : eff.fromZone === "dropDeck" ? ["drop", "deck"] : ["drop"];
+            const cur: ("drop" | "deck" | "gauge")[] = eff.fromZones && eff.fromZones.length ? eff.fromZones : eff.fromZone === "deck" ? ["deck"] : eff.fromZone === "dropDeck" ? ["drop", "deck"] : eff.fromZone === "drop" || eff.type !== "searchToHand" ? ["drop"] : ["deck"];
             const tog = (z: "drop" | "deck" | "gauge") => {
               const next = cur.includes(z) ? cur.filter(x => x !== z) : [...cur, z];
               onChange({ ...eff, fromZone: undefined, fromZones: next.length ? next : cur });
@@ -263,7 +271,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
             ));
           })()}
           <span>ขึ้นมือ (จำนวนใบตามช่องค่า)</span>
-          <p className="basis-full text-slate-500">ทำงานทันทีโดยไม่ต้องเลือก (ถ้ามีหลายใบที่ชื่อตรง เอาใบที่ลงสุสานล่าสุด / ใบบนสุดของเด็คก่อน) · อยากให้ทำเฉพาะตอนมีการ์ดบางใบ ให้วาง “เงื่อนไข: ถ้ามีการ์ดที่กำหนด…” ไว้ก่อนเอฟเฟกต์นี้ · เวทที่กำลังร่ายไม่ถูกนับเป็นการ์ดในสุสานที่เก็บขึ้นมือได้</p>
+          <p className="basis-full text-slate-500">ถ้ามีให้เลือกมากกว่าจำนวนที่นำขึ้นมือได้ ผู้เล่นเลือกใบเอง (ไม่สุ่ม) ถ้าเลือกไม่ครบหรือมีพอดี เกมหยิบให้เลย · ค้นจากเด็คแล้วสับเด็คให้ · อยากให้ทำเฉพาะตอนมีการ์ดบางใบ ให้วาง “เงื่อนไข: ถ้ามีการ์ดที่กำหนด…” ไว้ก่อนเอฟเฟกต์นี้ · เวทที่กำลังร่ายไม่ถูกนับเป็นการ์ดในสุสานที่เก็บขึ้นมือได้</p>
         </div>
       )}
       {eff.type === "requireAttacks" && (

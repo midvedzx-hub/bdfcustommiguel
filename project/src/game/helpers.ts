@@ -100,6 +100,13 @@ export function effectText(e: AutoEffect): string {
       const zt = (e.reqZones && e.reqZones.length ? e.reqZones : ["field"]).map(z => z === "field" ? "สนาม" : z === "hand" ? "มือ" : "สุสาน").join("หรือ");
       return nm.length ? `ถ้าเรามี ${nm.map(x => `“${x}”`).join(" และ ")} ใน${zt} จึงทำความสามารถถัดไปได้` : "เงื่อนไข: (ยังไม่ได้ใส่ชื่อการ์ด)";
     }
+    case "searchToHand": {
+      const nm = (e.refName ?? "").trim();
+      const zs: string[] = e.fromZones && e.fromZones.length ? e.fromZones : e.fromZone === "dropDeck" ? ["drop", "deck"] : e.fromZone === "drop" ? ["drop"] : ["deck"];
+      const z = (["drop", "deck", "gauge"] as const).filter(x => zs.includes(x)).map(x => (x === "drop" ? "สุสาน" : x === "deck" ? "กองเด็ค" : "เกจ")).join("หรือ");
+      const ty = e.filter && e.filter !== "any" ? e.filter : "";
+      return `ค้นการ์ด${ty ? ` ${ty}` : ""}${nm ? ` ชื่อ “${nm}”` : ""} ${v} ใบจาก${z} แล้วเลือกขึ้นมือ${zs.includes("deck") ? " (สับเด็คหลังค้น)" : ""}`;
+    }
     case "namedToHand": {
       const nm = (e.refName ?? "").trim();
       const zs: string[] = e.fromZones && e.fromZones.length ? e.fromZones : e.fromZone === "deck" ? ["deck"] : e.fromZone === "dropDeck" ? ["drop", "deck"] : ["drop"];
@@ -332,6 +339,9 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "Soulguard", skill: { trigger: "continuous", effects: [{ type: "soulguard", value: 1 }] } },
   { label: "Lifelink 1 (ตายแล้วโดนดาเมจ)", skill: { trigger: "continuous", effects: [{ type: "lifelink", value: 1 }] } },
   { label: "ร่าย: ถ้ามีการ์ด X ในสนาม → เลือกการ์ดจากมือ/สุสานเข้า Soul 1", skill: { trigger: "onCast", effects: [{ type: "requireOnField", value: 1, refName: "" }, { type: "chooseAddSoul", value: 1, soulSrc: "handDrop" }] } },
+  { label: "ร่าย: ค้นมอนสเตอร์จากเด็คขึ้นมือ 1", skill: { trigger: "onCast", effects: [{ type: "searchToHand", value: 1, filter: "Monster", fromZones: ["deck"] }] } },
+  { label: "ร่าย: ค้นไอเทมจากเด็คขึ้นมือ 1", skill: { trigger: "onCast", effects: [{ type: "searchToHand", value: 1, filter: "Item", fromZones: ["deck"] }] } },
+  { label: "ร่าย: ค้นเวทจากเด็คขึ้นมือ 1", skill: { trigger: "onCast", effects: [{ type: "searchToHand", value: 1, filter: "Spell", fromZones: ["deck"] }] } },
   { label: "ร่าย: นำการ์ด X จากเกจขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "namedToHand", value: 1, refName: "", fromZones: ["gauge"] }] } },
   { label: "ร่าย: นำการ์ด X จากสุสาน/เด็คขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "namedToHand", value: 1, refName: "", fromZone: "dropDeck" }] } },
   { label: "ร่าย: ถ้ามีการ์ด X (สนาม/มือ/สุสาน) → นำการ์ด X ขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "requireOnField", value: 1, refName: "", reqZones: ["field", "hand", "drop"] }, { type: "namedToHand", value: 1, refName: "", fromZone: "dropDeck" }] } },
