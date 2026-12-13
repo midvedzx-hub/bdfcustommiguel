@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import type { Card, Flag } from "@/types";
 import { isMonsterImpact } from "@/types";
@@ -29,6 +30,7 @@ interface Props {
   children?: ReactNode;
 }
 
+const EMPTY_LINES: string[] = [];
 const WIDTHS: Record<CardSize, string> = { xs: "56px", sm: "84px", md: "124px", lg: "208px", xl: "288px" };
 
 const TYPE_LABEL: Record<string, string> = {
@@ -114,7 +116,7 @@ function textBoxLook(mode: Card["textBg"] | undefined, solidAlpha: number, solid
   return { background: `rgba(${solidRgb},${solidAlpha})`, border: "0.08em solid rgba(255,255,255,.18)" };
 }
 
-export function CardView({
+function CardViewImpl({
   card, flag, size = "md", sizeValue, width, stats, onStatHover, soul, faceDown, hideText, onClick, className = "", style,
   draggable, onDragStart, onDragEnd, onInspect, children,
 }: Props) {
@@ -171,9 +173,10 @@ export function CardView({
   const hv = (stat: "power" | "defense" | "critical" | "size") => onStatHover
     ? { onMouseEnter: (e: ReactMouseEvent) => onStatHover(stat, e), onMouseMove: (e: ReactMouseEvent) => onStatHover(stat, e), onMouseLeave: () => onStatHover(null) }
     : {};
-  const lines = skillLines(card);
+  // โหมดย่อ (hideText / การ์ดเล็ก) ไม่แสดงข้อความความสามารถ จึงไม่ต้องสร้างข้อความ — ประหยัดเวลามากเมื่อมีการ์ดเยอะ
+  const lines = compact ? EMPTY_LINES : skillLines(card);
   const badges = keywordBadges(card);
-  const cost = costText(card);
+  const cost = compact ? "" : costText(card);
   const tagA = card.attribute?.trim();
   const tagB = worldFlags.length > 0 ? worldFlags.map(f => f.name).join(" / ") : flag?.name;
 
@@ -185,7 +188,7 @@ export function CardView({
     return (
       <div onClick={onClick} {...dnd} className={`${common} flex flex-col`} style={{ ...base, ...frameBorder }}>
         {card.image
-          ? <img src={card.image} alt={card.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+          ? <img src={card.image} alt={card.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} decoding="async" loading="lazy" />
           : <div className="absolute inset-0 flex items-center justify-center text-slate-600" style={{ fontSize: "0.9em", background: `linear-gradient(160deg, ${color}55, #0b1220)` }}>No Image</div>}
         <div className="absolute inset-x-0 bottom-0 pointer-events-none" style={{ height: compact ? "30%" : "58%", background: "linear-gradient(to top, rgba(2,6,23,.92), rgba(2,6,23,.55) 60%, transparent)" }} />
 
@@ -250,7 +253,7 @@ export function CardView({
   const box: CSSProperties = isImpact ? { ...base, aspectRatio: "88 / 63" } : base; // Impact จริงเป็นการ์ดแนวนอน
   const pillBg = isSpell ? "linear-gradient(180deg, #7c3aed, #3b0764)" : "linear-gradient(180deg, #94a3b8, #334155)";
   const showStat = (isItem || isImpact) && (st.power > 0 || st.critical > 0 || (isItem && st.defense > 0));
-  const hasBody = !!cost || lines.length > 0 || customTextList(card).length > 0 || badges.length > 0;
+  const hasBody = !compact && (!!cost || lines.length > 0 || customTextList(card).length > 0 || badges.length > 0);
 
   const renderLine = (l: string, i: number) => {
     const m = l.match(/^【Counter( 【Act】)?】\s*(.*)$/);
@@ -300,7 +303,7 @@ export function CardView({
   return (
     <div onClick={onClick} {...dnd} className={`${common} flex flex-col`} style={{ ...box, ...frameBorder }}>
       {card.image
-        ? <img src={card.image} alt={card.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} />
+        ? <img src={card.image} alt={card.name} className="absolute inset-0 w-full h-full object-cover" draggable={false} decoding="async" loading="lazy" />
         : <div className="absolute inset-0 flex items-center justify-center text-slate-600" style={{ fontSize: "0.9em", background: `linear-gradient(160deg, ${color}55, #0b1220)` }}>No Image</div>}
       <div className="absolute inset-x-0 bottom-0 pointer-events-none" style={{ height: compact ? "30%" : isImpact ? "78%" : "58%", background: "linear-gradient(to top, rgba(2,6,23,.92), rgba(2,6,23,.55) 60%, transparent)" }} />
 
@@ -368,3 +371,6 @@ export function CardView({
     </div>
   );
 }
+
+// memo: การ์ดที่ props ไม่เปลี่ยนจะไม่เรนเดอร์ซ้ำ (เช่น ตอนลาก/พิมพ์ค้นหา/โฮเวอร์ในหน้าที่มีการ์ดจำนวนมาก)
+export const CardView = memo(CardViewImpl);

@@ -1,6 +1,6 @@
 import type { Flag, Card, AutoSkill, AutoEffect, SkillCond } from "@/types";
 import { getCustomKeywords, lookupFlag } from "@/storage";
-import { TRIGGER_LABELS, COND_KIND_LABELS, COUNTER_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
+import { isOptionalSkill, TRIGGER_LABELS, COND_KIND_LABELS, COUNTER_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 
 export function getFlagColor(flag?: Flag | null): string {
@@ -264,7 +264,7 @@ export function skillLines(card: Card): string[] {
     const costStr = costParts.length ? `[จ่าย ${costParts.join(" + ")}] ` : "";
     const usesStr = sk.trigger === "onCounterAct" && sk.maxPerTurn !== undefined && sk.maxPerTurn !== 1
       ? (sk.maxPerTurn <= 0 ? "[ใช้ได้ไม่จำกัดครั้งต่อเทิร์น] " : `[ใช้ได้ ${Math.floor(sk.maxPerTurn)} ครั้งต่อเทิร์น] `) : "";
-    const proofStr = sk.nullifyProof ? " (ความสามารถนี้ไม่สามารถถูกยกเลิกได้)" : "";
+    const proofStr = (sk.nullifyProof ? " (ความสามารถนี้ไม่สามารถถูกยกเลิกได้)" : "") + (isOptionalSkill(sk) ? " (ไม่บังคับ — เลือกใช้เองภายหลัง)" : "");
     const body = gateText(sk) + usesStr + costStr + sk.effects.map(e => effectText(e) + (e.type === "condBuff" && sk.trigger !== "continuous" ? " จนจบเทิร์น" : "")).join("、");
     const helpStr = (help ? ` — ${help}` : "") + proofStr;
     let line = sk.name

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Plus, Minus, Save, Trash2, Star, Search, Download, Upload, BookOpen } from "lucide-react";
-import { ScreenShell, EmptyState } from "@/components/ui";
+import { ScreenShell, EmptyState, LazyMount } from "@/components/ui";
 import type { Deck, Card, Flag } from "@/types";
 import { deckBuddies, canShareBuddy, pruneBuddies, MAX_BUDDIES } from "@/types";
 import { getDecks, saveDecks, getCards, getFlags, uid, downloadJSON, parseImport, applyImport, exportDecks } from "@/storage";
@@ -12,11 +12,11 @@ import { CardInspectDialog } from "@/components/CardInspect";
 import { Info } from "lucide-react";
 
 export function DeckBuilder({ onBack, onPlay }: { onBack: () => void; onPlay?: (deck: Deck) => void }) {
-  const [decks, setDecks] = useState<Deck[]>(getDecks());
+  const [decks, setDecks] = useState<Deck[]>(() => getDecks());
   const [flagView, setFlagView] = useState<Flag | null>(null);
   const [inspectCard, setInspectCard] = useState<Card | null>(null); // ดูความสามารถการ์ดตอนสร้างเด็ค
   const [transfer, setTransfer] = useState<null | { mode: "export" } | { mode: "import"; parsed: ParsedImport }>(null);
-  const [cards] = useState<Card[]>(getCards());
+  const [cards] = useState<Card[]>(() => getCards());
   const [flags] = useState<Flag[]>(getFlags);
   const [editing, setEditing] = useState<Deck | null>(null);
   const [search, setSearch] = useState("");
@@ -255,14 +255,16 @@ export function DeckBuilder({ onBack, onPlay }: { onBack: () => void; onPlay?: (
                   {filtered.map(c => {
                     const n = counts[c.id] || 0;
                     return (
-                      <div key={c.id} className="relative group lift rounded-lg cursor-pointer" onClick={() => addCard(c.id)} onContextMenu={e => { e.preventDefault(); setInspectCard(c); }} style={{ ["--glow" as string]: "rgba(34,211,238,.5)" }}>
-                        <CardView card={c} flag={flagOf(c.flagId)} size="sm" />
+                      <LazyMount key={c.id} width="84px" ratio={c.type === "Impact" ? "88 / 63" : "63 / 88"}>
+                      <div className="relative group lift rounded-lg cursor-pointer" onClick={() => addCard(c.id)} onContextMenu={e => { e.preventDefault(); setInspectCard(c); }} style={{ ["--glow" as string]: "rgba(34,211,238,.5)" }}>
+                        <CardView card={c} flag={flagOf(c.flagId)} size="sm" hideText />
                         <button type="button" title="ดูความสามารถของการ์ด" onClick={e => { e.stopPropagation(); setInspectCard(c); }} className="absolute -bottom-2 -right-2 z-30 w-6 h-6 rounded-full bg-slate-900/95 border border-cyan-400 text-cyan-300 hover:bg-cyan-600 hover:text-white flex items-center justify-center shadow"><Info size={13} /></button>
                         {n > 0 && <span className="absolute -top-2 -right-2 z-30 min-w-[1.5rem] h-6 px-1 rounded-full bg-cyan-500 text-slate-900 text-xs font-bold flex items-center justify-center shadow-lg">×{n}</span>}
                         <div className="absolute inset-0 z-20 bg-cyan-500/25 opacity-0 group-hover:opacity-100 transition rounded-lg flex items-center justify-center pointer-events-none">
                           <Plus className="text-white drop-shadow" />
                         </div>
                       </div>
+                      </LazyMount>
                     );
                   })}
                 </div>

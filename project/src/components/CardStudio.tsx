@@ -1,6 +1,6 @@
-import { useState, useRef, useLayoutEffect, useEffect } from "react";
+import { useState, useRef, useLayoutEffect, useEffect, useCallback, memo } from "react";
 import { FlaskConical, Plus, Save, Trash2, Download, Upload, Edit3, Copy, Zap, Search, Layers, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, GripVertical } from "lucide-react";
-import { ScreenShell, EmptyState } from "@/components/ui";
+import { ScreenShell, EmptyState, LazyMount } from "@/components/ui";
 import type { Card, Flag, CardType, AutoTrigger, AutoEffectType, AutoEffect, AutoSkill } from "@/types";
 import { TRIGGER_LABELS, EFFECT_LABELS, DROP_FILTERS, callCostLabel, transformCostLabel, deckBuddies, isMonsterImpact, cardWorldIds, worldCountLabel } from "@/types";
 import type { CardFilter } from "@/types";
@@ -11,7 +11,7 @@ import { ImageUpload } from "@/components/ImageUpload";
 import { CardView } from "@/components/CardView";
 import { SKILL_TEMPLATES } from "@/game/helpers";
 import { AddEffectButton, TemplateChips, newEffect } from "@/components/EffectPicker";
-import { EffectRow, CounterOptions, NullifyProofToggle, ChoiceGroupControl, ConditionControl } from "@/components/SkillEditor";
+import { EffectRow, CounterOptions, NullifyProofToggle, OptionalToggle, ChoiceGroupControl, ConditionControl } from "@/components/SkillEditor";
 import { CustomKeywordPanel } from "@/components/CustomKeywords";
 import { KEYWORD_DEFS, KW_CATEGORIES, type KeywordDef } from "@/game/keywords";
 
@@ -59,9 +59,9 @@ function AutoTextarea({ value, onChange, placeholder, className = "", minRows = 
 }
 
 export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () => void; startEditing?: Card; onTestCard?: (card: Card, fromEditor: boolean) => void }) {
-  const [cards, setCards] = useState<Card[]>(getCards());
+  const [cards, setCards] = useState<Card[]>(() => getCards());
   const [transfer, setTransfer] = useState<null | { mode: "export" } | { mode: "import"; parsed: ParsedImport }>(null);
-  const [flags] = useState<Flag[]>(getFlags());
+  const [flags] = useState<Flag[]>(() => getFlags());
   const [editing, setEditing] = useState<Card | null>(startEditing ?? null);
 
   // สกิลอิสระหลายข้อ: เก็บเป็น customTexts และอัปเดต customText (รวมด้วยบรรทัดใหม่) ให้เข้ากับของเก่า
@@ -270,6 +270,20 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
   function dup(c: Card) {
     persist([...cards, { ...structuredClone(c), id: uid(), name: `${c.name} (สำเนา)` }]);
   }
+
+  // ตัวจัดการของการ์ดในตาราง (อ้างอิงเดิมทุกครั้ง ไม่งั้น StudioCardItem จะเรนเดอร์ใหม่ทุกครั้งที่ลาก/พิมพ์ค้นหา)
+  const stable = useRef({ moveCard, shiftCard, dup, del, onTestCard, dragId, overId });
+  stable.current = { moveCard, shiftCard, dup, del, onTestCard, dragId, overId };
+  const editCard = useCallback((c: Card) => setEditing(c), []);
+  const shiftCardS = useCallback((id: string, dir: -1 | 1) => stable.current.shiftCard(id, dir), []);
+  const testCard = useCallback((c: Card) => stable.current.onTestCard?.(c, false), []);
+  const dupS = useCallback((c: Card) => stable.current.dup(c), []);
+  const delS = useCallback((id: string) => stable.current.del(id), []);
+  const dragStartCard = useCallback((id: string, e: React.DragEvent) => { setDragId(id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", id); }, []);
+  const dragOverCard = useCallback((id: string, e: React.DragEvent) => { if (stable.current.dragId) { e.preventDefault(); if (stable.current.overId !== id) setOverId(id); } }, []);
+  const dragLeaveCard = useCallback((id: string) => { if (stable.current.overId === id) setOverId(null); }, []);
+  const dropCard = useCallback((id: string, e: React.DragEvent) => { e.preventDefault(); const d = stable.current.dragId; if (d) stable.current.moveCard(d, id); setDragId(null); setOverId(null); }, []);
+  const dragEndCard = useCallback(() => { setDragId(null); setOverId(null); }, []);
 
   if (editing) {
     const flag = flags.find(f => f.id === editing.flagId);
@@ -654,6 +668,7 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
                     </div>
                     <CounterOptions skill={skill} onChange={sk => updateSkill(si, sk)} />
                     <NullifyProofToggle skill={skill} onChange={sk => updateSkill(si, sk)} />
+                <OptionalToggle skill={skill} onChange={sk => updateSkill(si, sk)} />
                     <ChoiceGroupControl skill={skill} onChange={sk => updateSkill(si, sk)} />
                     <ConditionControl skill={skill} onChange={sk => updateSkill(si, sk)} />
                     {skill.effects.map((eff, ei) => (
@@ -722,30 +737,47 @@ export function CardStudio({ onBack, startEditing, onTestCard }: { onBack: () =>
       ) : (
         <div className="grid gap-x-5 gap-y-7 justify-items-center" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))" }}>
           {filtered.map(c => (
-            <div
-              key={c.id}
-              draggable
-              onDragStart={e => { setDragId(c.id); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", c.id); }}
-              onDragOver={e => { if (dragId) { e.preventDefault(); if (overId !== c.id) setOverId(c.id); } }}
-              onDragLeave={() => { if (overId === c.id) setOverId(null); }}
-              onDrop={e => { e.preventDefault(); if (dragId) moveCard(dragId, c.id); setDragId(null); setOverId(null); }}
-              onDragEnd={() => { setDragId(null); setOverId(null); }}
-              className={`relative group lift rounded-xl cursor-grab active:cursor-grabbing transition ${dragId === c.id ? "opacity-40" : ""} ${overId === c.id && dragId !== c.id ? "ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-950" : ""}`}
-              style={{ ["--glow" as string]: `${flagOf(c)?.color ?? "#22d3ee"}88` }}
-            >
-              <CardView card={c} flag={flagOf(c)} size="md" onClick={() => setEditing(c)} />
-              <div className="absolute -bottom-3 inset-x-0 z-30 flex justify-center gap-1.5 opacity-0 group-hover:opacity-100 transition">
-                <button title="เลื่อนไปทางซ้าย" onClick={() => shiftCard(c.id, -1)} className="btn !p-1.5 !rounded-lg"><ChevronLeft size={14} /></button>
-                <button title="แก้ไข" onClick={() => setEditing(c)} className="btn !p-1.5 !rounded-lg"><Edit3 size={14} /></button>
-                <button title="เลื่อนไปทางขวา" onClick={() => shiftCard(c.id, 1)} className="btn !p-1.5 !rounded-lg"><ChevronRight size={14} /></button>
-                {onTestCard && <button title="ทดสอบการ์ดนี้ใน Sandbox" onClick={() => onTestCard(c, false)} className="btn !p-1.5 !rounded-lg !text-emerald-300"><FlaskConical size={14} /></button>}
-                <button title="ทำสำเนา" onClick={() => dup(c)} className="btn !p-1.5 !rounded-lg"><Copy size={14} /></button>
-                <button title="ลบ" onClick={() => del(c.id)} className="btn btn-danger !p-1.5 !rounded-lg"><Trash2 size={14} /></button>
-              </div>
-            </div>
+            <StudioCardItem
+              key={c.id} card={c} flag={flagOf(c)} isDragging={dragId === c.id} isOver={overId === c.id && dragId !== c.id} dragActive={!!dragId} canTest={!!onTestCard}
+              onEdit={editCard} onShift={shiftCardS} onTest={testCard} onDup={dupS} onDel={delS} onDragStart={dragStartCard} onDragOverCard={dragOverCard} onDragLeaveCard={dragLeaveCard} onDropCard={dropCard} onDragEnd={dragEndCard}
+            />
           ))}
         </div>
       )}
     </ScreenShell>
   );
 }
+
+// การ์ด 1 ใบในตารางคลังการ์ด: แสดงเฉพาะรูปการ์ด (ไม่มีข้อความความสามารถ) — เนื้อหาเต็มดูได้ตอนกดเข้าไปแก้ไข
+// memo + LazyMount: เรนเดอร์เฉพาะใบที่ใกล้จอ และไม่เรนเดอร์ซ้ำตอนลาก/โฮเวอร์ของใบอื่น
+const StudioCardItem = memo(function StudioCardItem({ card: c, flag, isDragging, isOver, dragActive, canTest, onEdit, onShift, onTest, onDup, onDel, onDragStart, onDragOverCard, onDragLeaveCard, onDropCard, onDragEnd }: {
+  card: Card; flag: Flag | undefined; isDragging: boolean; isOver: boolean; dragActive: boolean; canTest: boolean;
+  onEdit: (c: Card) => void; onShift: (id: string, dir: -1 | 1) => void; onTest: (c: Card) => void; onDup: (c: Card) => void; onDel: (id: string) => void;
+  onDragStart: (id: string, e: React.DragEvent) => void; onDragOverCard: (id: string, e: React.DragEvent) => void; onDragLeaveCard: (id: string) => void; onDropCard: (id: string, e: React.DragEvent) => void; onDragEnd: () => void;
+}) {
+  void dragActive;
+  return (
+    <LazyMount width="124px" ratio={c.type === "Impact" ? "88 / 63" : "63 / 88"}>
+      <div
+        draggable
+        onDragStart={e => onDragStart(c.id, e)}
+        onDragOver={e => onDragOverCard(c.id, e)}
+        onDragLeave={() => onDragLeaveCard(c.id)}
+        onDrop={e => onDropCard(c.id, e)}
+        onDragEnd={onDragEnd}
+        className={`relative group lift rounded-xl cursor-grab active:cursor-grabbing transition ${isDragging ? "opacity-40" : ""} ${isOver ? "ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-950" : ""}`}
+        style={{ ["--glow" as string]: `${flag?.color ?? "#22d3ee"}88` }}
+      >
+        <CardView card={c} flag={flag} size="md" hideText onClick={() => onEdit(c)} />
+        <div className="absolute -bottom-3 inset-x-0 z-30 flex justify-center gap-1.5 opacity-0 group-hover:opacity-100 transition">
+          <button title="เลื่อนไปทางซ้าย" onClick={() => onShift(c.id, -1)} className="btn !p-1.5 !rounded-lg"><ChevronLeft size={14} /></button>
+          <button title="แก้ไข" onClick={() => onEdit(c)} className="btn !p-1.5 !rounded-lg"><Edit3 size={14} /></button>
+          <button title="เลื่อนไปทางขวา" onClick={() => onShift(c.id, 1)} className="btn !p-1.5 !rounded-lg"><ChevronRight size={14} /></button>
+          {canTest && <button title="ทดสอบการ์ดนี้ใน Sandbox" onClick={() => onTest(c)} className="btn !p-1.5 !rounded-lg !text-emerald-300"><FlaskConical size={14} /></button>}
+          <button title="ทำสำเนา" onClick={() => onDup(c)} className="btn !p-1.5 !rounded-lg"><Copy size={14} /></button>
+          <button title="ลบ" onClick={() => onDel(c.id)} className="btn btn-danger !p-1.5 !rounded-lg"><Trash2 size={14} /></button>
+        </div>
+      </div>
+    </LazyMount>
+  );
+});

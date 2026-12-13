@@ -1,8 +1,8 @@
 import type { CallZone } from "@/types";
 import { Trash2 } from "lucide-react";
-import { getFlags } from "@/storage";
+import { getFlagsCached } from "@/storage";
 import type { AutoEffect, AutoEffectType, AutoSkill, CardFilter, CounterCost, CounterTiming, CounterKey, EventFilter, SkillCond, SkillCondKind } from "@/types";
-import { COND_KIND_LABELS, COUNTER_LABELS, EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
+import { OPTIONAL_TRIGGERS, isOptionalSkill, COND_KIND_LABELS, COUNTER_LABELS, EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 import { EffectSelect } from "@/components/EffectPicker";
 
@@ -184,7 +184,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
         <p className="basis-full text-xs text-slate-500 pl-1">ผู้เล่นเลือกไอเทมจากโซนที่ระบุ ติดตั้งเพิ่ม <b>โดยไม่ทับไอเทมเดิม</b> (ใส่เกินจำนวนช่องไอเทมก็ได้) · เลือกไม่ติดตั้งได้ · ตัวเลขด้านบน = ติดตั้งได้สูงสุดกี่ใบ · ไอเทมที่มีการ์ดเงื่อนไข (callRequires) ต้องมีการ์ดนั้นบนสนามครบ</p>
       )}
       {eff.type === "protectDestroy" && (() => {
-        const flags = getFlags();
+        const flags = getFlagsCached();
         const worlds = eff.redWorlds ?? [];
         return (
           <div className="basis-full flex flex-col gap-2 text-xs text-slate-300 pl-1">
@@ -608,6 +608,17 @@ export function ConditionControl({ skill, onChange }: { skill: AutoSkill; onChan
         </div>
       ))}
     </div>
+  );
+}
+
+// ไม่บังคับ: ตอนทริกเกอร์ไม่ทำงานทันที แต่ขึ้นเป็นตัวเลือกให้กดใช้เองภายในเทิร์นนั้น
+export function OptionalToggle({ skill, onChange }: { skill: AutoSkill; onChange: (s: AutoSkill) => void }) {
+  if (!OPTIONAL_TRIGGERS.includes(skill.trigger)) return null;
+  return (
+    <label className="flex items-center gap-2 text-xs text-slate-300 mb-2 cursor-pointer">
+      <input type="checkbox" checked={isOptionalSkill(skill)} onChange={e => onChange({ ...skill, optional: e.target.checked })} />
+      ไม่บังคับ — ตอนเกิดเหตุจะขึ้นเป็นตัวเลือก “ใช้ความสามารถนี้” ให้กดเอง (ข้ามก็ได้) ภายในเทิร์นนั้น
+    </label>
   );
 }
 

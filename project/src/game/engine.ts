@@ -1,6 +1,6 @@
-import { condBuffAmounts, deckBuddies, SOUL_GRANT_KEYWORDS } from "@/types";
+import { condBuffAmounts, deckBuddies, isOptionalSkill, SOUL_GRANT_KEYWORDS } from "@/types";
 import type {
-  CallZone, StatSrc, GameState, PlayerState, HandMod, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect, SkillCond, CounterKey,
+  AbilityOffer, CallZone, StatSrc, GameState, PlayerState, HandMod, Card, Flag, Deck, FieldCard, AutoEffectType, AutoTrigger, RuleSet, AttackTarget, FxEvent, FxInput, AutoSkill, CounterTiming, AutoEffect, SkillCond, CounterKey,
 } from "@/types";
 import { DEFAULT_RULES, TRIGGER_LABELS, callCostAmounts, canTransform, transformCostAmounts, isMonsterImpact, matchesType, callSelfEffect, withCallCostReduced, cardWorldIds } from "@/types";
 import { uid } from "@/storage";
@@ -405,26 +405,36 @@ export function setSoulguardAuto(state: GameState, side: Side, on: boolean): Gam
   return g;
 }
 
+// เอฟเฟกต์ "ถาวร" ชนิดหนึ่งที่กำลังมีผลของ side — มาจากการ์ดบนสนาม (มอนสเตอร์/ไอเทม ที่ความสามารถยังไม่ถูก Nullify)
+// และจากการ์ด Set ที่เปิดหน้าอยู่ในช่อง Set (เวท Set ถือว่าอยู่บนสนามและมีความสามารถถาวรทำงานตลอด; ไม่ถูก Nullify เพราะไม่ใช่การ์ดบนสนาม)
+function passiveEffects(g: GameState, side: Side, type: AutoEffectType): { e: AutoEffect; holder: Card; fc: FieldCard | null }[] {
+  const out: { e: AutoEffect; holder: Card; fc: FieldCard | null }[] = [];
+  const scan = (c: Card, fc: FieldCard | null, skills: AutoSkill[]) => {
+    skills.forEach(sk => {
+      if (sk.trigger !== "continuous" || !skillWorks(fc, sk)) return;
+      sk.effects.forEach(e => { if (e.type === type) out.push({ e, holder: c, fc }); });
+    });
+  };
+  fieldCardsOf(g[side]).forEach(f => {
+    const c = cardOfFc(f);
+    if (c) scan(c, f, [...(c.autoSkills ?? []), ...(f.grantedSkills ?? []), ...(f.tempGrantedSkills ?? [])]);
+  });
+  activeSetCards(g[side]).forEach(c => scan(c, null, c.autoSkills ?? []));
+  return out;
+}
+
 // ความสามารถถาวร "protectDestroy": มีการ์ดบนสนามของ side (ที่ความสามารถยังไม่ถูก Nullify) คุ้มครองการ์ด fc ที่ชื่อ/คุณสมบัติ/World ตรงเงื่อนไข ไม่ให้ถูกทำลาย
 // via = "effect" (จากความสามารถ) หรือ "battle" (จากการต่อสู้) — คืนชื่อการ์ดตัวให้การคุ้มครอง (หรือ null ถ้าไม่มี)
 function destroyProtector(g: GameState, side: Side, target: FieldCard, via: "effect" | "battle"): string | null {
   const tc = cardOfFc(target);
   if (!tc) return null;
   const worlds = cardWorldIds(tc);
-  for (const holder of fieldCardsOf(g[side])) {
-    const hc = cardOfFc(holder);
-    if (!hc) continue;
-    for (const sk of [...(hc.autoSkills ?? []), ...(holder.grantedSkills ?? []), ...(holder.tempGrantedSkills ?? [])]) {
-      if (sk.trigger !== "continuous" || !skillWorks(holder, sk)) continue;
-      for (const e of sk.effects) {
-        if (e.type !== "protectDestroy") continue;
-        const scope = e.protectScope ?? "all";
-        if (scope !== "all" && scope !== via) continue;
-        const names = splitAlts(e.redName), attrs = splitAlts(e.redAttr), ws = e.redWorlds ?? [];
-        if (names.length === 0 && attrs.length === 0 && ws.length === 0) continue;
-        if (names.some(a => altHas(tc.name, a)) || attrs.some(a => altHas(tc.attribute, a)) || ws.some(w => worlds.includes(w))) return hc.name;
-      }
-    }
+  for (const { e, holder } of passiveEffects(g, side, "protectDestroy")) {
+    const scope = e.protectScope ?? "all";
+    if (scope !== "all" && scope !== via) continue;
+    const names = splitAlts(e.redName), attrs = splitAlts(e.redAttr), ws = e.redWorlds ?? [];
+    if (names.length === 0 && attrs.length === 0 && ws.length === 0) continue;
+    if (names.some(a => altHas(tc.name, a)) || attrs.some(a => altHas(tc.attribute, a)) || ws.some(w => worlds.includes(w))) return holder.name;
   }
   return null;
 }
@@ -591,7 +601,7 @@ export function resolveTargetChoice(state: GameState, side: Side, uids: string[]
 // ---------------------------------------------------------------------------
 // เงื่อนไขเพิ่มเติม (skill.when) + ตัวกรองเหตุการณ์ (skill.event) ของสกิล
 // ---------------------------------------------------------------------------
-type SkillCtx = { fc?: FieldCard; all?: boolean; eventCard?: Card };
+type SkillCtx = { fc?: FieldCard; all?: boolean; eventCard?: Card; onlyOptional?: boolean; fromOffer?: boolean };
 const cmpNum = (a: number, op: "gte" | "lte" | "eq" | undefined, b: number) => op === "lte" ? a <= b : op === "eq" ? a === b : a >= b;
 function textMatchesCard(c: Card | undefined, match: "attr" | "name" | undefined, text: string | undefined): boolean {
   const alts = splitAlts(text);
@@ -680,14 +690,80 @@ function fireFieldTriggers(g: GameState, owner: Side, trigger: AutoTrigger, even
   const fcs = fieldCardsOf(g[owner]).filter(f => !skip.includes(f.uid) && reacts(cardOfFc(f)));
   const sets = g[owner].setZone.filter(id => { const c = getCard(id); return !!c && hasSetKeyword(c) && reacts(c); });
   if (fcs.length + sets.length === 0) return;
-  if (gameBusy(g)) { log(g, `(ความสามารถ “${TRIGGER_LABELS.find(t => t.value === trigger)?.label ?? trigger}” ของ ${nameOf(owner)} ข้ามไป เพราะกำลังรอเลือกอยู่)`); return; }
+  // ถ้ามีการรอเลือกค้างอยู่: ความสามารถแบบ "บังคับ" ข้ามไป (บันทึกไว้) แต่แบบ "ไม่บังคับ" ยังขึ้นเป็นตัวเลือกให้ใช้ได้
+  const busyAtStart = gameBusy(g);
+  if (busyAtStart) {
+    const hasMandatory = [...fcs.map(f => cardOfFc(f)), ...sets.map(id => getCard(id))].some(c => (c?.autoSkills ?? []).some(sk => sk.trigger === trigger && !isOptionalSkill(sk)));
+    if (hasMandatory) log(g, `(ความสามารถ “${TRIGGER_LABELS.find(t => t.value === trigger)?.label ?? trigger}” ของ ${nameOf(owner)} ที่เป็นแบบบังคับข้ามไป เพราะกำลังรอเลือกอยู่)`);
+  }
   fcs.forEach(f => {
-    if (gameBusy(g)) return;
     const c = cardOfFc(f);
-    if (c && g[owner].monsters.concat(itemsOf(g[owner])).some(x => x.uid === f.uid)) applyEffects(g, owner, c, trigger, { fc: f, eventCard });
+    if (c && g[owner].monsters.concat(itemsOf(g[owner])).some(x => x.uid === f.uid)) applyEffects(g, owner, c, trigger, { fc: f, eventCard, onlyOptional: busyAtStart || gameBusy(g) });
   });
-  if (!gameBusy(g)) fireSet(g, owner, trigger, { eventCard });
+  fireSet(g, owner, trigger, { eventCard, onlyOptional: busyAtStart || gameBusy(g) });
 }
+// ---- ความสามารถแบบไม่บังคับ: ข้อเสนอที่รอเจ้าของกดใช้ ----
+function queueAbilityOffer(g: GameState, side: Side, card: Card, sk: AutoSkill, ctx: SkillCtx) {
+  const p = g[side];
+  const offer: AbilityOffer = {
+    id: Math.random().toString(36).slice(2, 10),
+    cardId: card.id,
+    fcUid: ctx.fc?.uid,
+    skill: { ...sk, optional: false, when: undefined, event: undefined }, // เงื่อนไขเช็กแล้วตอนเกิดเหตุ ไม่เช็กซ้ำตอนกดใช้
+    turn: g.turn,
+    eventCardId: ctx.eventCard?.id,
+  };
+  p.abilityOffers = [...(p.abilityOffers ?? []).filter(o => o.turn === g.turn), offer];
+  log(g, `${card.name}: ${nameOf(side)} ใช้ความสามารถนี้ได้ (ไม่บังคับ) — เลือกใช้หรือข้ามก็ได้`);
+}
+const offerAlive = (state: GameState, side: Side, o: AbilityOffer) => {
+  const p = state[side];
+  return o.fcUid ? !!findFc(p, o.fcUid) : p.setZone.includes(o.cardId);
+};
+const offerCost = (sk: AutoSkill) => ({ gauge: Math.max(0, Math.floor(sk.cost?.gauge ?? 0)), life: Math.max(0, Math.floor(sk.cost?.life ?? 0)), deck: Math.max(0, Math.floor(sk.cost?.deckToDrop ?? 0)) });
+export type AbilityOfferView = { id: string; cardId: string; fcUid?: string; skill: AutoSkill; costLabel: string; affordable: boolean };
+export function abilityOffers(state: GameState, side: Side): AbilityOfferView[] {
+  const p = state[side];
+  return (p.abilityOffers ?? []).filter(o => o.turn === state.turn && offerAlive(state, side, o)).map(o => {
+    const c = offerCost(o.skill);
+    const parts: string[] = [];
+    if (c.gauge > 0) parts.push(`เกจ ${c.gauge}`);
+    if (c.life > 0) parts.push(`Life ${c.life}`);
+    if (c.deck > 0) parts.push(`ทิ้งเด็ค ${c.deck}`);
+    const affordable = p.gaugePile.length >= c.gauge && (c.life === 0 || p.life > c.life) && p.deck.length >= c.deck;
+    return { id: o.id, cardId: o.cardId, fcUid: o.fcUid, skill: o.skill, costLabel: parts.join(" + "), affordable };
+  });
+}
+export function useAbilityOffer(state: GameState, side: Side, offerId: string): Result {
+  if (state.winner) return { state, ok: false, msg: "เกมจบแล้ว" };
+  if (gameBusy(state) || state.pendingFreeCall) return { state, ok: false, msg: "กำลังรอเลือกอยู่ เลือกให้เสร็จก่อน" };
+  const p0 = state[side];
+  const o = (p0.abilityOffers ?? []).find(x => x.id === offerId && x.turn === state.turn);
+  if (!o || !offerAlive(state, side, o)) return { state, ok: false, msg: "ความสามารถนี้ใช้ไม่ได้แล้ว (หมดเทิร์นหรือการ์ดออกจากสนามแล้ว)" };
+  const view = abilityOffers(state, side).find(v => v.id === offerId);
+  if (view && !view.affordable) return { state, ok: false, msg: `จ่ายค่าใช้จ่ายไม่พอ (${view.costLabel})` };
+  const g = structuredClone(state);
+  const p = g[side];
+  const cost = offerCost(o.skill);
+  if (cost.gauge > 0) mPayGauge(g, side, cost.gauge);
+  if (cost.life > 0) mLife(g, side, -cost.life);
+  for (let i = 0; i < cost.deck && p.deck.length > 0; i++) p.dropZone.push(p.deck.shift()!);
+  p.abilityOffers = (p.abilityOffers ?? []).filter(x => x.id !== offerId);
+  const card = getCard(o.cardId);
+  if (card) {
+    const fc = o.fcUid ? findFc(p, o.fcUid) ?? undefined : undefined;
+    log(g, `${nameOf(side)} เลือกใช้ความสามารถของ ${card.name}`);
+    runSkills(g, side, card, [o.skill], { fc, all: !fc, eventCard: o.eventCardId ? getCard(o.eventCardId) : undefined, fromOffer: true });
+  }
+  recalcAuras(g);
+  return { state: g, ok: true, msg: "ใช้ความสามารถแล้ว" };
+}
+export function dismissAbilityOffer(state: GameState, side: Side, offerId: string): GameState {
+  const g = structuredClone(state);
+  g[side].abilityOffers = (g[side].abilityOffers ?? []).filter(x => x.id !== offerId);
+  return g;
+}
+
 // เวท/Impact ถูกร่ายสำเร็จ (ไม่ถูกยกเลิก)
 function fireCastTriggers(g: GameState, caster: Side, card: Card) {
   bumpCounter(g, caster, "spell");
@@ -714,7 +790,16 @@ function runSkills(
   ctx: SkillCtx
 ) {
   const opp = other(side);
+  if (ctx.onlyOptional) skills = skills.filter(sk => isOptionalSkill(sk)); // กำลังรอเลือกอยู่: ทำเฉพาะแบบไม่บังคับ (ขึ้นเป็นตัวเลือก)
   skills = skills.filter(sk => skillGateOk(g, side, card, sk, ctx)); // เงื่อนไขเพิ่มเติม / ตัวกรองเหตุการณ์ (เช็กครั้งเดียวตอนเริ่ม)
+  if (!ctx.fromOffer) {
+    // สกิลแบบไม่บังคับ: ไม่ทำงานทันที ขึ้นเป็นตัวเลือกให้เจ้าของกดใช้เองภายในเทิร์นนี้
+    const queued = skills.filter(sk => isOptionalSkill(sk));
+    if (queued.length > 0) {
+      queued.forEach(sk => queueAbilityOffer(g, side, card, sk, ctx));
+      skills = skills.filter(sk => !queued.includes(sk));
+    }
+  }
   for (let si = 0; si < skills.length; si++) {
     let skill = skills[si];
     // กลุ่มตัวเลือก: สกิลกลุ่มเดียวกันทำงานแค่อันเดียวที่ผู้เล่นเลือก (เจอสมาชิกตัวแรกของกลุ่มแล้วหยุดถาม ที่เหลือของกลุ่มข้ามไป)
@@ -2002,6 +2087,7 @@ export function maskForSpectator(state: GameState): GameState {
     p.gaugePile = p.gaugePile.map(() => "?");
     p.setZone = p.setZone.map(id => { const c = getCard(id); return c && hasSetKeyword(c) ? id : "?"; });
     p.soulCallOffers = undefined;
+    p.abilityOffers = undefined;
   });
   g.pendingLook = null;
   g.pendingSoul = null;
@@ -2350,19 +2436,11 @@ function callCostReduction(g: GameState, side: Side, card: Card): number {
     });
   });
   // ออร่า: การ์ดบนสนามของเรา (ที่ความสามารถยังไม่ถูก Nullify) ที่ลด Call Cost ของการ์ดที่ชื่อ/คุณสมบัติตรงเงื่อนไข
-  fieldCardsOf(g[side]).forEach(f => {
-    const fcCard = cardOfFc(f);
-    if (!fcCard) return;
-    [...(fcCard.autoSkills ?? []), ...(f.grantedSkills ?? []), ...(f.tempGrantedSkills ?? [])].forEach(sk => {
-      if (sk.trigger !== "continuous" || !skillWorks(f, sk)) return;
-      sk.effects.forEach(e => {
-        if (e.type !== "callCostAura") return;
-        const names = splitAlts(e.redName);
-        const attrs = splitAlts(e.redAttr);
-        if (names.length === 0 && attrs.length === 0) return;
-        if (names.some(a => altHas(card.name, a)) || attrs.some(a => altHas(card.attribute, a))) n += Math.max(0, Math.floor(e.value || 0));
-      });
-    });
+  passiveEffects(g, side, "callCostAura").forEach(({ e }) => {
+    const names = splitAlts(e.redName);
+    const attrs = splitAlts(e.redAttr);
+    if (names.length === 0 && attrs.length === 0) return;
+    if (names.some(a => altHas(card.name, a)) || attrs.some(a => altHas(card.attribute, a))) n += Math.max(0, Math.floor(e.value || 0));
   });
   return n;
 }
@@ -2381,7 +2459,7 @@ function condBuffTargets(g: GameState, side: Side, e: AutoEffect, self: FieldCar
 }
 
 // ทำงานสกิลของการ์ด Set ที่อยู่ในช่อง Set ตามทริกเกอร์ (ต้นเทิร์น / Final / มอนสเตอร์เราโจมตี / ทำลายศัตรู / ทำดาเมจ)
-function fireSet(g: GameState, side: Side, trigger: AutoTrigger, ctx: { fc?: FieldCard; eventCard?: Card } = {}) {
+function fireSet(g: GameState, side: Side, trigger: AutoTrigger, ctx: { fc?: FieldCard; eventCard?: Card; onlyOptional?: boolean } = {}) {
   // ไม่มีการ์ดเป้าหมาย (เช่น ต้นเทิร์น / Final) บัฟที่ตั้งไว้จะใช้กับมอนสเตอร์ทุกตัวของเรา
   [...g[side].setZone].forEach(id => {
     if (g.winner) return;
@@ -2530,14 +2608,7 @@ export function castSpell(state: GameState, side: Side, handIndex: number): Resu
 // จำนวนช่องไอเทมสูงสุด: 1 + ช่องเพิ่มจากความสามารถถาวร "extraItemSlot" ของการ์ดบนสนาม (ที่ยังไม่ถูก Nullify)
 export function itemSlotLimit(g: GameState, side: Side): number {
   let n = 1;
-  fieldCardsOf(g[side]).forEach(f => {
-    const c = cardOfFc(f);
-    if (!c) return;
-    [...(c.autoSkills ?? []), ...(f.grantedSkills ?? []), ...(f.tempGrantedSkills ?? [])].forEach(sk => {
-      if (sk.trigger !== "continuous" || !skillWorks(f, sk)) return;
-      sk.effects.forEach(e => { if (e.type === "extraItemSlot") n += Math.max(0, Math.floor(e.value || 0)); });
-    });
-  });
+  passiveEffects(g, side, "extraItemSlot").forEach(({ e }) => { n += Math.max(0, Math.floor(e.value || 0)); }); // รวมการ์ด Set ที่เปิดหน้าอยู่ด้วย
   return n;
 }
 
@@ -2746,14 +2817,7 @@ export function setCard(state: GameState, side: Side, handIndex: number): Result
 // ใช้กับดาเมจใส่ผู้เล่น: การโจมตี, Penetrate, ดาเมจตรงจากเวท/ความสามารถ — ไม่ใช้กับการจ่าย Life เป็นค่าใช้จ่ายของตัวเอง
 export function damageCutOf(g: GameState, side: Side): number {
   let n = 0;
-  fieldCardsOf(g[side]).forEach(fc => {
-    const c = cardOfFc(fc);
-    if (!c) return;
-    [...(c.autoSkills ?? []), ...(fc.grantedSkills ?? []), ...(fc.tempGrantedSkills ?? [])].forEach(sk => {
-      if (sk.trigger !== "continuous" || !skillWorks(fc, sk)) return;
-      sk.effects.forEach(e => { if (e.type === "damageShield") n += Math.max(0, Math.floor(e.value || 0)); });
-    });
-  });
+  passiveEffects(g, side, "damageShield").forEach(({ e }) => { n += Math.max(0, Math.floor(e.value || 0)); }); // รวมการ์ด Set ที่เปิดหน้าอยู่ด้วย
   return n;
 }
 export function attackSweeps(state: GameState, side: Side, uids: string[]): boolean {

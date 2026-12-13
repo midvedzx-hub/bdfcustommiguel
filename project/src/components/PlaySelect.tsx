@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Cpu, Users, Swords, AlertTriangle, Settings2, ChevronDown, Check, RotateCcw, Star } from "lucide-react";
 import type { Deck, RuleSet } from "@/types";
 import { DEFAULT_RULES, deckBuddies } from "@/types";
-import { getDecks, getFlags, getCards, getRules, saveRules, getPlayerName, savePlayerName } from "@/storage";
+import { getDecksCached, getFlagsCached, getCardsCached, getRules, saveRules, getPlayerName, savePlayerName } from "@/storage";
 import { ScreenShell, Switch } from "@/components/ui";
 import { CardView } from "@/components/CardView";
 import { ResumePanel } from "@/components/SaveBackupPanels";
@@ -17,9 +17,9 @@ interface Props {
 }
 
 export function PlaySelect({ onExit, onPlay, saved, onResume, onDiscardSave }: Props) {
-  const decks = getDecks();
-  const flags = getFlags();
-  const cards = getCards();
+  const decks = getDecksCached();
+  const flags = getFlagsCached();
+  const cards = getCardsCached();
   const [selectedDeck, setSelectedDeck] = useState<string>(decks[0]?.id ?? "");
   const [mode, setMode] = useState<"bot" | "multiplayer">("bot");
   const [rules, setRules] = useState<RuleSet>(getRules);

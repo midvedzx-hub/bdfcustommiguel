@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { ComponentType, ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 
@@ -48,3 +49,20 @@ export function EmptyState({ icon: Icon, title, hint, action }: { icon: Icon; ti
 export function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return <span role="switch" aria-checked={on} tabIndex={0} className={`switch ${on ? "on" : ""}`} onClick={() => onChange(!on)} onKeyDown={e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); onChange(!on); } }} />;
 }
+
+// เรนเดอร์เนื้อหาเมื่อเลื่อนมาใกล้จอเท่านั้น (ก่อนหน้านั้นเป็นกรอบว่างขนาดเท่าการ์ด) — หน้าที่มีการ์ดเป็นร้อยใบจะเปิดเร็วและลื่นขึ้นมาก
+// เมื่อเรนเดอร์แล้วจะคงไว้ (ไม่ถอดออกตอนเลื่อนผ่าน) เพื่อไม่ให้เลย์เอาต์กระโดด
+export function LazyMount({ children, width, ratio = "63 / 88", rootMargin = "700px" }: { children: ReactNode; width: string; ratio?: string; rootMargin?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [on, setOn] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (on) return;
+    const el = ref.current;
+    if (!el) return;
+    const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) { setOn(true); io.disconnect(); } }, { rootMargin });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [on, rootMargin]);
+  return on ? <>{children}</> : <div ref={ref} style={{ width, aspectRatio: ratio }} />;
+}
+

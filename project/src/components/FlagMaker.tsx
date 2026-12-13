@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Plus, Save, Trash2, Download, Upload, Edit3, Copy, Heart, Hand as HandIcon, Zap, Star, Flag as FlagIcon } from "lucide-react";
 import { ScreenShell, EmptyState } from "@/components/ui";
 import type { Flag } from "@/types";
-import { getFlags, saveFlags, getCards, uid, downloadJSON, importAll, exportFlags as exportFlagsJSON } from "@/storage";
+import { getFlags, getCards, getCardsCached, saveFlags, uid, downloadJSON, importAll, exportFlags as exportFlagsJSON } from "@/storage";
 import { CardView } from "@/components/CardView";
 import { ImageUpload } from "@/components/ImageUpload";
 import { clampColor } from "@/game/helpers";
@@ -20,7 +20,7 @@ const DEFAULT_FLAG: Flag = {
 };
 
 export function FlagMaker({ onBack }: { onBack: () => void }) {
-  const [flags, setFlags] = useState<Flag[]>(getFlags());
+  const [flags, setFlags] = useState<Flag[]>(() => getFlags());
   const [editing, setEditing] = useState<Flag | null>(null);
   const [viewing, setViewing] = useState<Flag | null>(null);
   const [copied, setCopied] = useState(false);
@@ -147,7 +147,7 @@ export function FlagMaker({ onBack }: { onBack: () => void }) {
     );
   }
 
-  const allCards = getCards();
+  const allCards = getCardsCached();
   return (
     <ScreenShell
       title="Flag Maker" subtitle="สร้างโลก/ธงประจำเด็ค กำหนด Life เกจ และ Buddy ประจำโลก" icon={FlagIcon} accent="#22d3ee" onBack={onBack}

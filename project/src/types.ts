@@ -376,7 +376,17 @@ export interface EventFilter {
   text?: string;   // ชื่อ/คุณสมบัติที่ต้องมี (หลายค่าคั่น , = ตรงอย่างใดอย่างหนึ่ง) ว่าง = ไม่กรอง
 }
 
+// สกิลที่ "ไม่บังคับ": ตอนทริกเกอร์ไม่ทำงานทันที แต่ขึ้นเป็นตัวเลือกให้เจ้าของกดใช้เองได้ภายในเทิร์นนั้น (หรือไม่ใช้ก็ได้)
+export const OPTIONAL_TRIGGERS: AutoTrigger[] = ["onOwnCast", "onOppCast", "onAllyCall", "onAllyDestroyed", "onAllyAttack", "onAttacked", "onDamaged", "onEnemyDestroyed", "onCall", "onBuddyCall", "onDamage", "onDestroyEnemy", "onTurnStart", "onFinal"];
+// ทริกเกอร์แบบ "เกิดเหตุการณ์": ค่าเริ่มต้นเป็นไม่บังคับ (ติ๊กออกเพื่อให้ทำงานทันทีแบบบังคับได้)
+const DEFAULT_OPTIONAL: AutoTrigger[] = ["onOwnCast", "onOppCast", "onAllyCall", "onAllyDestroyed", "onAllyAttack", "onAttacked", "onDamaged", "onEnemyDestroyed"];
+export const isOptionalSkill = (sk: { trigger: AutoTrigger; optional?: boolean }) =>
+  OPTIONAL_TRIGGERS.includes(sk.trigger) && (sk.optional ?? DEFAULT_OPTIONAL.includes(sk.trigger));
+// ข้อเสนอให้ใช้ความสามารถ (ไม่บังคับ) ที่รอเจ้าของกดใช้
+export interface AbilityOffer { id: string; cardId: string; fcUid?: string; skill: AutoSkill; turn: number; eventCardId?: string }
+
 export interface AutoSkill {
+  optional?: boolean;      // ไม่บังคับ (ดู isOptionalSkill) — ไม่ระบุ = ตามค่าเริ่มต้นของทริกเกอร์
   when?: SkillCond[];      // เงื่อนไขเพิ่มเติม: ต้องครบทุกข้อสกิลนี้จึงทำงาน (ไม่ใช้กับสกิลถาวร continuous)
   event?: EventFilter;     // ตัวกรองการ์ดที่ทำให้ทริกเกอร์ (เฉพาะ onOwnCast / onOppCast / onAllyCall / onAllyDestroyed)
   grantedBy?: string;   // ชื่อการ์ดที่ให้สกิลนี้มา (ผ่าน Soul / เงื่อนไข) — ใส่โดยเกมตอนคำนวณ ไม่ต้องตั้งเอง
@@ -602,6 +612,7 @@ export interface PlayerState {
   buddyId: string | null;
   buddyIds?: string[];        // Buddy ทั้งหมดของผู้เล่น (1-4 ตัว)
   buddiesCalled?: string[];   // Buddy ที่ Buddy Call ไปแล้ว (ตัวละครั้งเดียวต่อเกม)
+  abilityOffers?: AbilityOffer[]; // ความสามารถแบบไม่บังคับที่รอกดใช้ (ภายในเทิร์นที่เกิดเหตุ)
   soulCallOffers?: { cardId: string; from: "hand" | "drop"; turn: number }[]; // การ์ดที่เพิ่งออกจาก Soul และมีความสามารถ "คอลลงช่องใดก็ได้" — กดใช้ได้ภายในเทิร์นนั้น
   buddyCalledThisGame: boolean; // true เมื่อ Buddy ทุกตัว Buddy Call ครบแล้ว
   impactCalledTurn?: number; // เทิร์นที่ Impact Call มอนสเตอร์ไม้ตายไปแล้ว (ทำได้เทิร์นละ 1 ใบ; การลงด้วยเอฟเฟกต์ไม่นับ)

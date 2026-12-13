@@ -97,6 +97,23 @@ export function getDecks(): Deck[] {
   return load<Deck>(KEYS.decks);
 }
 
+// ---- อ่านแบบแคช (สำหรับหน้าจอที่ "อ่านอย่างเดียว" และเรียกทุกครั้งที่เรนเดอร์) ----
+// การ์ดมีรูป/ข้อความเยอะ การ parse JSON ทุกครั้งที่เรนเดอร์ทำให้หน้าช้ามาก — ถ้าข้อมูลที่เก็บไว้ไม่เปลี่ยนจะคืนอาร์เรย์ชุดเดิม
+// ⚠️ ห้ามแก้ไข (push/splice/ฯลฯ) ผลลัพธ์ตรง ๆ — ถ้าจะแก้ให้ใช้ getCards()/getDecks()/getFlags() แบบปกติ
+const _readCache = new Map<string, { raw: string | null; val: unknown }>();
+function loadCached<T>(key: string, parse: () => T[]): T[] {
+  let raw: string | null = null;
+  try { raw = kv.getItem(key); } catch { /* ignore */ }
+  const hit = _readCache.get(key);
+  if (hit && hit.raw === raw) return hit.val as T[];
+  const val = parse();
+  _readCache.set(key, { raw, val });
+  return val;
+}
+export const getCardsCached = (): Card[] => loadCached<Card>(KEYS.cards, getCards);
+export const getDecksCached = (): Deck[] => loadCached<Deck>(KEYS.decks, getDecks);
+export const getFlagsCached = (): Flag[] => loadCached<Flag>(KEYS.flags, getFlags);
+
 export function saveDecks(decks: Deck[]): boolean {
   const ok = save(KEYS.decks, decks);
   if (ok) notify("deck");

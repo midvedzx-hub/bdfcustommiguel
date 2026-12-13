@@ -1,5 +1,5 @@
 import { Flag, Layers, Swords, Gamepad2, Download, Upload, BookOpen, Check, ChevronRight, Sparkles, HeartPulse, Dices, Eye } from "lucide-react";
-import { getFlags, getCards, getDecks, importAll, backupAll } from "@/storage";
+import { getFlagsCached, getCardsCached, getDecksCached, importAll, backupAll } from "@/storage";
 import { ResumePanel, BackupBanner, BackupStatusLine } from "@/components/SaveBackupPanels";
 import type { SavedGame } from "@/game/savegame";
 import { useEffect, useRef, useState } from "react";
@@ -27,9 +27,9 @@ export function Lobby({ onFlagMaker, onCardStudio, onDeckBuilder, onPlay, onLife
     window.addEventListener("cbf-cloud-applied", f);
     return () => window.removeEventListener("cbf-cloud-applied", f);
   }, []);
-  const flags = getFlags();
-  const cards = getCards();
-  const decks = getDecks();
+  const flags = getFlagsCached();
+  const cards = getCardsCached();
+  const decks = getDecksCached();
   const fileRef = useRef<HTMLInputElement>(null);
   const [importMsg, setImportMsg] = useState("");
 

@@ -16,7 +16,7 @@ import { keywordValue,
   passCounter, maxAttacks, hasKeyword, changeLife, addGauge, addLog, POSITION_NAMES,
   sandboxMoveCard, sandboxPlace, sandboxSetPhase, sandboxFlipRest, sandboxAdjustPower, sandboxMoveToPosition, sandboxFreeDraw, sandboxPayGauge,
   sandboxAdjustStat, sandboxAdjustSize, sandboxAdjustHandStat, reconcileHandMods, lgndCrossnize, lgndCrossnizeTargets, crossnizedSoulIndexes, removableSoulCount, handModOf, handStatsOf, sizeOfFc, cardOfFc, matchCallRequires, sandboxAddSoul, sandboxRemoveSoul, sandboxShuffleDeck, sandboxAddSetSoul, sandboxRemoveSetSoul, setSoulOf,
-  maskForSpectator, collectPublicCardIds, handBuffOf, type SandboxPlaceTo,
+  maskForSpectator, collectPublicCardIds, handBuffOf, type SandboxPlaceTo, abilityOffers, useAbilityOffer, dismissAbilityOffer,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
   itemsOf, isItemUid, itemSlotLimit,
@@ -1081,6 +1081,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   // ถ้าสกิลมีค่าใช้จ่าย "ทิ้งการ์ดบนมือ" ให้เปิดหน้าเลือกการ์ดก่อน แล้วค่อยใช้ Counter
   const [showSoulCall, setShowSoulCall] = useState(false);
   const mySoulCalls = soulCallOffers(game, mySide);
+  const [showOffers, setShowOffers] = useState(false); // หน้าต่างความสามารถแบบไม่บังคับที่ใช้ได้
+  const myOffers = spectating ? [] : abilityOffers(game, mySide);
   const [slotPick, setSlotPick] = useState<{ opt: CounterOption; free: boolean } | null>(null);
   const requestCounter = (opt: CounterOption, free: boolean) => {
     const c = counterCardOf(game, mySide, opt);
@@ -1804,6 +1806,13 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           title="เปิด: การ์ด Soulguard ที่จะออกจากสนามจะถอด Soul 1 ใบกันให้ทันที · ปิด: ไม่ใช้ Soulguard (ปล่อยให้ออกจากสนามตามปกติ)"
           className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition ${me.soulguardOff ? "bg-slate-800 border-slate-600 text-slate-400" : "bg-violet-700/80 border-violet-300 text-white shadow-[0_0_10px_rgba(168,85,247,.6)]"}`}
         >🛡 Soulguard {me.soulguardOff ? "ปิด" : "ใช้อัตโนมัติ"}</button>
+        {myOffers.length > 0 && !game.winner && (
+          <button
+            onClick={() => setShowOffers(true)}
+            title="ความสามารถที่ทริกเกอร์แล้วและไม่บังคับ — เลือกใช้หรือข้ามก็ได้ ใช้ได้ภายในเทิร์นนี้"
+            className="px-3 py-1.5 rounded-lg text-xs font-bold border bg-amber-700/80 border-amber-300 text-white shadow-[0_0_10px_rgba(251,191,36,.6)] hover:bg-amber-600 transition animate-pulse"
+          >⚡ ความสามารถที่ใช้ได้ ({myOffers.length})</button>
+        )}
         {mySoulCalls.length > 0 && !game.winner && !busy && (
           <button
             onClick={() => setShowSoulCall(true)}
@@ -1892,6 +1901,48 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               {mullSel.length > 0 ? `เปลี่ยน ${mullSel.length} ใบ` : "เก็บมือเดิม"}
             </button>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  // หน้าต่าง "ความสามารถที่ใช้ได้ (ไม่บังคับ)": ขึ้นหลังเกิดเหตุการณ์ เช่น เราร่ายเวท / ศัตรูร่ายเวท / ลงมอนสเตอร์ใบอื่น / มอนสเตอร์ใบอื่นถูกทำลาย
+  function renderOffersModal() {
+    if (!showOffers) return null;
+    if (myOffers.length === 0) return null;
+    return (
+      <div className="fixed inset-0 bg-black/70 z-[60] flex items-center justify-center p-4" onClick={() => setShowOffers(false)}>
+        <div className="bg-slate-900 border-2 border-amber-500 rounded-2xl p-5 max-w-2xl w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <h3 className="font-display text-xl font-bold text-amber-300 mb-1">⚡ ความสามารถที่ใช้ได้ (ไม่บังคับ)</h3>
+          <div className="text-xs text-slate-400 mb-3">เลือก “ใช้” เมื่อต้องการ หรือ “ข้าม” ถ้าไม่ใช้ · ใช้ได้ภายในเทิร์นนี้เท่านั้น (หมดเทิร์นแล้วจะหายไป) · ใช้จังหวะไหนก็ได้ตราบที่ไม่ได้รอเลือกอย่างอื่นอยู่</div>
+          <div className="space-y-3">
+            {myOffers.map(o => {
+              const c = cardOf(o.cardId);
+              if (!c) return null;
+              return (
+                <div key={o.id} className="flex gap-3 items-start bg-slate-800/60 border border-slate-700 rounded-xl p-3">
+                  <CardView card={c} flag={flagOf(c.flagId) ?? flagOf(me.flagId)} width="64px" hideText onInspect={() => openInspect(c, c.flagId)} />
+                  <div className="flex-1 min-w-0">
+                    <div className="font-bold text-sm text-white truncate">{c.name}</div>
+                    <div className="text-xs text-amber-100 leading-snug mt-0.5">{abilityTextOf(c, o.skill)}</div>
+                    {o.costLabel && <div className={`text-[11px] mt-1 ${o.affordable ? "text-amber-300" : "text-rose-300"}`}>ต้องจ่าย: {o.costLabel}{o.affordable ? "" : " (ไม่พอ)"}</div>}
+                    <div className="flex gap-2 mt-2">
+                      <button
+                        disabled={!o.affordable}
+                        onClick={() => { const ok = act("ใช้ความสามารถไม่ได้", s => useAbilityOffer(s, mySide, o.id)); if (ok && myOffers.length <= 1) setShowOffers(false); }}
+                        className="px-4 py-1.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 rounded-lg text-xs font-bold"
+                      >ใช้</button>
+                      <button
+                        onClick={() => { doAction(s => dismissAbilityOffer(s, mySide, o.id)); if (myOffers.length <= 1) setShowOffers(false); }}
+                        className="px-4 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-bold"
+                      >ข้าม</button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <button onClick={() => setShowOffers(false)} className="w-full mt-4 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ปิด (ใช้ทีหลังได้)</button>
         </div>
       </div>
     );
@@ -3132,6 +3183,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       )}
       {flagInfo && <FlagInfoDialog flag={flagInfo} buddies={(flagInfo.buddyIds ?? []).map(id => cardOf(id)).filter((c): c is Card => !!c)} onClose={() => setFlagInfo(null)} />}
       {renderSoulCallModal()}
+      {renderOffersModal()}
       {renderSlotPick()}
       {renderDiscardPick()}
       {renderLookModal()}

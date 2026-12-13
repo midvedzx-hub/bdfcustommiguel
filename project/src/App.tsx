@@ -1,15 +1,28 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Lobby } from "@/components/Lobby";
-import { FlagMaker } from "@/components/FlagMaker";
-import { CardStudio } from "@/components/CardStudio";
-import { DeckBuilder } from "@/components/DeckBuilder";
-import { PlaySelect } from "@/components/PlaySelect";
-import { BattleArena } from "@/components/BattleArena";
 import { AudioControl } from "@/components/AudioControl";
-import { LifeCounter } from "@/components/LifeCounter";
-import { LifeRoom } from "@/components/LifeRoom";
-import { TeamRandomizer } from "@/components/TeamRandomizer";
-import { SpectateJoin } from "@/components/SpectateJoin";
+// แยกโค้ดแต่ละหน้าเป็นไฟล์ย่อย โหลดเมื่อเปิดหน้านั้นจริง ๆ — เปิดเกมครั้งแรกเร็วขึ้น (เดิมโหลดทุกหน้าในไฟล์เดียว ~740 KB)
+const FlagMaker = lazy(() => import("@/components/FlagMaker").then(m => ({ default: m.FlagMaker })));
+const CardStudio = lazy(() => import("@/components/CardStudio").then(m => ({ default: m.CardStudio })));
+const DeckBuilder = lazy(() => import("@/components/DeckBuilder").then(m => ({ default: m.DeckBuilder })));
+const PlaySelect = lazy(() => import("@/components/PlaySelect").then(m => ({ default: m.PlaySelect })));
+const BattleArena = lazy(() => import("@/components/BattleArena").then(m => ({ default: m.BattleArena })));
+const LifeCounter = lazy(() => import("@/components/LifeCounter").then(m => ({ default: m.LifeCounter })));
+const LifeRoom = lazy(() => import("@/components/LifeRoom").then(m => ({ default: m.LifeRoom })));
+const TeamRandomizer = lazy(() => import("@/components/TeamRandomizer").then(m => ({ default: m.TeamRandomizer })));
+const SpectateJoin = lazy(() => import("@/components/SpectateJoin").then(m => ({ default: m.SpectateJoin })));
+
+// โหลดหน้าหลัก ๆ ล่วงหน้าตอนเครื่องว่าง เพื่อให้กดเข้าแล้วเปิดทันที
+function prefetchScreens() {
+  const run = () => {
+    void import("@/components/CardStudio");
+    void import("@/components/DeckBuilder");
+    void import("@/components/PlaySelect");
+    void import("@/components/BattleArena");
+  };
+  const w = window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+  if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 4000 }); else setTimeout(run, 2500);
+}
 import { startBgm } from "@/game/bgm";
 import type { Card, Deck, RuleSet, GameState } from "@/types";
 import { buildTestScene } from "@/game/testScene";
@@ -43,7 +56,7 @@ function AppInner() {
   const [saved, setSaved] = useState<SavedGame | null>(() => loadSavedGame());
   const refreshSaved = () => setSaved(loadSavedGame());
 
-  useEffect(() => { startBgm(); requestPersistentStorage(); }, []);
+  useEffect(() => { startBgm(); requestPersistentStorage(); prefetchScreens(); }, []);
 
   // เล่นต่อเกมที่เซฟไว้ (บอท / ออนไลน์ต่อห้องเดิม)
   const startResume = () => {
@@ -148,7 +161,9 @@ function AppInner() {
 function App() {
   return (
     <>
-      <AppInner />
+      <Suspense fallback={<div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">กำลังโหลด...</div>}>
+        <AppInner />
+      </Suspense>
       <FabForMenus />
     </>
   );
@@ -158,7 +173,7 @@ function App() {
 function FabForMenus() {
   const [inBattle, setInBattle] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setInBattle(!!document.querySelector(".bf-root, .life-root")), 400);
+    const t = setInterval(() => { const v = !!document.querySelector(".bf-root, .life-root"); setInBattle(prev => (prev === v ? prev : v)); }, 800);
     return () => clearInterval(t);
   }, []);
   return inBattle ? null : <AudioControl variant="fab" />;
