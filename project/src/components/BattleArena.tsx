@@ -35,7 +35,7 @@ import { playSfx } from "@/game/sfx";
 import { AudioControl } from "@/components/AudioControl";
 import { CustomizeControl } from "@/components/CustomizeControl";
 import { kv } from "@/kv";
-import { getPlaymat, playmatBackground, subscribePlaymat, sanitizePlaymat, shrinkDataUrl } from "@/game/playmat";
+import { getPlaymat, playmatBackground, subscribePlaymat, sanitizePlaymat, shrinkDataUrl, zoneThemeOf, zoneFill, zoneRim } from "@/game/playmat";
 import type { PlaymatSettings } from "@/game/playmat";
 import { buildSave, saveGame, clearSavedGame, type SavedGame } from "@/game/savegame";
 
@@ -188,6 +188,7 @@ function HexZone({ style, label, glow, onClick, onDrop, children, fx }: {
   style: CSSProperties; label: string; glow?: string; onClick?: () => void;
   onDrop?: () => void; children?: ReactNode; fx?: string;
 }) {
+  const zt = zoneThemeOf(getPlaymat()); // ปรับความโปร่งใสของช่องได้ (Customize → สนาม)
   return (
     <div
       data-fx={fx}
@@ -197,10 +198,10 @@ function HexZone({ style, label, glow, onClick, onDrop, children, fx }: {
       onDragOver={onDrop ? (e) => e.preventDefault() : undefined}
       onDrop={onDrop ? (e) => { e.preventDefault(); onDrop(); } : undefined}
     >
-      <div className="absolute inset-0" style={{ clipPath: HEX, background: MAT_RED }} />
-      <div className="absolute" style={{ inset: "3px", clipPath: HEX, background: "linear-gradient(160deg,#3b4252,#252a36)" }} />
-      {!children && (
-        <div className="absolute inset-0 flex items-center justify-center text-center font-display font-bold text-slate-300/70 leading-tight px-[18%]" style={{ fontSize: "calc(var(--hs) * 0.11)" }}>{label}</div>
+      {zt.border && <div className="absolute inset-0" style={{ clipPath: HEX, background: zoneRim(zt) }} />}
+      {zt.alpha > 0 && <div className="absolute" style={{ inset: "3px", clipPath: HEX, background: zoneFill(zt.alpha) }} />}
+      {!children && zt.labels && (
+        <div className="absolute inset-0 flex items-center justify-center text-center font-display font-bold text-slate-300/70 leading-tight px-[18%]" style={{ fontSize: "calc(var(--hs) * 0.11)", ...(zt.alpha < 0.6 ? { color: "rgba(255,255,255,.8)", textShadow: "0 1px 4px #000c" } : {}) }}>{label}</div>
       )}
       <div className="absolute inset-0 flex items-center justify-center">{children}</div>
     </div>
@@ -211,16 +212,17 @@ function RectZone({ style, label, glow, onClick, onDrop, children, className = "
   style: CSSProperties; label?: string; glow?: string; onClick?: () => void;
   onDrop?: () => void; children?: ReactNode; className?: string; fx?: string;
 }) {
+  const zt = zoneThemeOf(getPlaymat());
   return (
     <div
       data-fx={fx}
-      style={{ ...style, border: `2px solid ${MAT_RED}`, background: "linear-gradient(160deg,#3b4252,#252a36)" }}
+      style={{ ...style, border: `2px solid ${zoneRim(zt)}`, background: zt.alpha > 0 ? zoneFill(zt.alpha) : "transparent" }}
       className={`rounded-md flex items-center justify-center overflow-hidden ${glow ?? ""} ${onClick ? "cursor-pointer" : ""} ${className}`}
       onClick={onClick}
       onDragOver={onDrop ? (e) => e.preventDefault() : undefined}
       onDrop={onDrop ? (e) => { e.preventDefault(); onDrop(); } : undefined}
     >
-      {label && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-display font-bold text-slate-300/50 pointer-events-none" style={{ fontSize: "calc(var(--mh) * 0.045)" }}>{label}</span>}
+      {label && zt.labels && <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 text-center font-display font-bold text-slate-300/50 pointer-events-none" style={{ fontSize: "calc(var(--mh) * 0.045)", ...(zt.alpha < 0.6 ? { color: "rgba(255,255,255,.75)", textShadow: "0 1px 4px #000c" } : {}) }}>{label}</span>}
       {children}
     </div>
   );
@@ -422,6 +424,9 @@ function makeSpectatePlaceholder(rules: RuleSet): GameState {
 }
 
 /* ------------------------------------------------------------------ */
+// ปุ่ม ACT บนตัวการ์ด: ปิดไว้ (ใช้ปุ่ม “⚡ Act” บนแถบด้านบนแทน) — ตั้งเป็น true ถ้าอยากให้กลับมาแสดงบนการ์ดด้วย
+const ACT_BTN_ON_CARD = false;
+
 export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialState, testCard, extraCards, resume, spectateRoom, onExit }: Props) {
   const testMode = !!testCard;
   const spectating = mode === "spectate";
@@ -1073,9 +1078,11 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [discardPick, setDiscardPick] = useState<{ opt: CounterOption; free: boolean; need: number; sel: number[]; act?: boolean } | null>(null);
   // 【Act】: ความสามารถบนสนามที่กดใช้เองใน Main Phase ของเรา
   const [actMenu, setActMenu] = useState<string | null>(null);
+  const [showActList, setShowActList] = useState(false); // รายการการ์ดที่มี Act ให้ใช้ (ปุ่ม Act บนแถบด้านบน)
   const mainActs: MainActOption[] = isMyTurn ? mainActOptions(game, mySide) : [];
   const actsOf = (uid: string) => mainActs.filter(o => o.uid === uid);
   useEffect(() => { if (actMenu && actsOf(actMenu).length === 0) setActMenu(null); }); // ใช้ครบ/หมดเฟส → ปิดเมนูเอง
+  useEffect(() => { if (showActList && mainActs.length === 0) setShowActList(false); }); // ไม่มี Act เหลือ → ปิดรายการเอง
   const doCounterRaw = (opt: CounterOption) => act("ใช้ Counter ไม่ได้", s => counterAct(s, mySide, opt));
   const doPassCounter = () => act("ผิดพลาด", s => passCounter(s, mySide));
   // Counter ใช้ได้ทุกเวลา (Main / Attack / Final ของเทิร์นใครก็ได้ ที่ไม่ได้อยู่ในจังหวะรอ Counter)
@@ -1372,6 +1379,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       );
     };
 
+    const zt = zoneThemeOf(getPlaymat()); // ความโปร่งใสของช่อง/ป้าย/เส้นขอบ
     const lifeIdx = (() => { let idx = -1; LIFE_TRACK.forEach((v, i) => { if (v <= p.life) idx = i; }); return idx; })();
     const gaugeCards = Math.min(p.gauge, 14);
 
@@ -1389,12 +1397,12 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         }}
       >
         {/* Life track */}
-        <div data-fx={`life:${side}`} style={{ ...place(10, 0, 81, 8.5, mirror), background: "linear-gradient(180deg,#7f1d1d,#5b1414)", borderRadius: mirror ? "0 0 10px 10px" : "10px 10px 0 0" }}
+        <div data-fx={`life:${side}`} style={{ ...place(10, 0, 81, 8.5, mirror), background: zt.alpha > 0 ? `linear-gradient(180deg, rgba(127,29,29,${zt.alpha}), rgba(91,20,20,${zt.alpha}))` : "transparent", borderRadius: mirror ? "0 0 10px 10px" : "10px 10px 0 0" }}
           className={`flex items-center gap-[1%] px-[1.2%] ${fighterLegal ? "glow-target cursor-crosshair" : "cursor-pointer"}`} title="กดเพื่อดูความสามารถของ Flag"
           onClick={() => { if (!isMine && atkSels.length > 0) tryAttack({ kind: "fighter" }); else if (flag) setFlagInfo(flag); }}
           onDragOver={draggingAttack ? (e) => e.preventDefault() : undefined}
           onDrop={draggingAttack ? (e) => { e.preventDefault(); handleDropAttack({ kind: "fighter" }); } : undefined}>
-          <span className="font-display font-bold text-white shrink-0" style={{ fontSize: "calc(var(--mh) * 0.04)" }}>พลังชีวิต</span>
+          {zt.labels && <span className="font-display font-bold text-white shrink-0" style={{ fontSize: "calc(var(--mh) * 0.04)", ...(zt.alpha < 0.6 ? { textShadow: "0 1px 4px #000c" } : {}) }}>พลังชีวิต</span>}
           <div className="flex-1 flex items-center justify-between">
             {LIFE_TRACK.map((v, i) => (
               <span key={v} className={`rounded-full flex items-center justify-center font-display font-bold ${i === lifeIdx ? "bg-yellow-300 text-red-900 scale-125 shadow-lg" : i < lifeIdx ? "bg-yellow-500/80 text-red-900" : "bg-red-950 text-red-300/60"}`}
@@ -1439,7 +1447,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               <CardView card={cardOf(p.dropZone[p.dropZone.length - 1])} flag={flag} width="calc(var(--mh) * 0.2)" hideText />
               <div className="absolute inset-0 flex items-center justify-center font-display font-bold text-white drop-shadow bg-black/45 rounded" style={{ fontSize: "2em" }}>{p.dropZone.length}</div>
             </div>
-          ) : <span className="font-display font-bold text-slate-300/60" style={{ fontSize: "calc(var(--mh) * 0.05)" }}>ดรอป</span>}
+          ) : zt.labels ? <span className="font-display font-bold text-slate-300/60" style={{ fontSize: "calc(var(--mh) * 0.05)", ...(zt.alpha < 0.6 ? { color: "rgba(255,255,255,.75)", textShadow: "0 1px 4px #000c" } : {}) }}>ดรอป</span> : null}
         </RectZone>
 
         {/* Set */}
@@ -1474,8 +1482,8 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
         {/* Flag / Item / Buddy */}
         <RectZone style={place(29, 58, 54, 40, mirror)} onDrop={isMine ? handleDropOnGear : undefined} className="relative" glow={""}>
-          <span className="absolute left-2 top-1 font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)" }}>แฟลก / ไอเทม</span>
-          <span className="absolute right-2 top-1 font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)" }}>บัดดี้</span>
+          {zt.labels && <span className="absolute left-2 top-1 font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)", ...(zt.alpha < 0.6 ? { color: "rgba(255,255,255,.7)", textShadow: "0 1px 4px #000c" } : {}) }}>แฟลก / ไอเทม</span>}
+          {zt.labels && <span className="absolute right-2 top-1 font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)", ...(zt.alpha < 0.6 ? { color: "rgba(255,255,255,.7)", textShadow: "0 1px 4px #000c" } : {}) }}>บัดดี้</span>}
           <div className="flex items-center justify-around w-full px-2" style={{ flexDirection: mirror ? "row-reverse" : "row" }}>
             {/* Flag */}
             <div data-fx={`fighter:${side}`} className={`relative rounded-md overflow-hidden ${fighterLegal ? "glow-target cursor-crosshair" : ""}`} style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: `3px solid ${color}` }}
@@ -1490,12 +1498,12 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             <div
               data-fx={`item:${side}`}
               className={`relative flex flex-wrap items-center justify-center content-center ${isMine && itemsOf(p).some(it => atkSels.includes(it.uid)) ? "glow-sel" : ""}`}
-              style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: "2px dashed #64748b", borderRadius: 8, overflow: itemsOf(p).length > 4 ? "auto" : "visible", gap: itemsOf(p).length > 1 ? 2 : 0 }}
+              style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: `2px dashed ${zt.border ? "#64748bcc" : "transparent"}`, borderRadius: 8, overflow: itemsOf(p).length > 4 ? "auto" : "visible", gap: itemsOf(p).length > 1 ? 2 : 0 }}
             >
               {itemsOf(p).length > 1 && (
                 <span className="absolute -top-2 -right-1 z-30 bg-cyan-700 border border-cyan-200 text-white font-bold rounded-full px-1.5 pointer-events-none" style={{ fontSize: "10px" }} title="จำนวนไอเทมที่ติดตั้งอยู่">ไอเทม ×{itemsOf(p).length}</span>
               )}
-              {itemsOf(p).length === 0 && <span className="font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)" }}>ไอเทม</span>}
+              {itemsOf(p).length === 0 && zt.labels && <span className="font-display font-bold text-slate-300/40" style={{ fontSize: "calc(var(--mh) * 0.04)", ...(zt.alpha < 0.6 ? { color: "rgba(255,255,255,.7)", textShadow: "0 1px 4px #000c" } : {}) }}>ไอเทม</span>}
               {itemsOf(p).map(it => {
                 const itemCard = cardOfFc(it);
                 if (!itemCard) return null;
@@ -1541,7 +1549,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               })}
             </div>
             {/* Buddy */}
-            <div className="flex items-center justify-center" style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: "2px dashed #f59e0b88", borderRadius: 8 }}>
+            <div className="flex items-center justify-center" style={{ width: "calc(var(--mh) * 0.23)", aspectRatio: "63 / 88", border: `2px dashed ${zt.border ? "#f59e0b88" : "transparent"}`, borderRadius: 8 }}>
               {buddyList.length === 1 ? (
                 <div className={calledBuddies.includes(buddyList[0].id) ? "opacity-40" : ""} style={buddyTilt(buddyList[0])} onMouseEnter={() => setHovered({ card: buddyList[0], flagId: p.flagId })}>
                   <CardView card={buddyList[0]} flag={flag} width="calc(var(--mh) * 0.22)" hideText onClick={() => openInspect(buddyList[0], p.flagId, null, buddyMsg(buddyList[0]))} onInspect={() => openInspect(buddyList[0], p.flagId)} />
@@ -1555,7 +1563,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                     </div>
                   ))}
                 </div>
-              ) : <span className="text-slate-400/50" style={{ fontSize: "calc(var(--mh) * 0.04)" }}>ไม่มี</span>}
+              ) : zt.labels ? <span className="text-slate-400/50" style={{ fontSize: "calc(var(--mh) * 0.04)", ...(zt.alpha < 0.6 ? { color: "rgba(255,255,255,.7)", textShadow: "0 1px 4px #000c" } : {}) }}>ไม่มี</span> : null}
             </div>
           </div>
           {sandbox && (
@@ -1828,6 +1836,17 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
             className="px-3 py-1.5 rounded-lg text-xs font-bold border bg-emerald-700/80 border-emerald-300 text-white shadow-[0_0_10px_rgba(52,211,153,.6)] hover:bg-emerald-600 transition"
           >✨ คอลจาก Soul ({mySoulCalls.length})</button>
         )}
+        {mainActs.length > 0 && !game.winner && !busy && (() => {
+          const uids = Array.from(new Set(mainActs.map(o => o.uid)));
+          return (
+            <button
+              data-testid="act-top-btn"
+              onClick={() => { if (uids.length === 1) setActMenu(uids[0]); else setShowActList(true); }}
+              title="Act — ความสามารถที่กดใช้เองได้ใน Main Phase ของเรา"
+              className="px-3 py-1.5 rounded-lg text-xs font-bold border bg-amber-600/90 border-amber-200 text-slate-900 shadow-[0_0_10px_rgba(251,191,36,.7)] hover:bg-amber-500 transition animate-pulse"
+            >⚡ Act ({mainActs.length})</button>
+          );
+        })()}
         {freeOpts.length > 0 && !game.winner && (
           <button
             onClick={() => setShowFreeCounter(true)}
@@ -2017,15 +2036,46 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   }
 
   // ปุ่ม ACT มุมซ้ายล่างของการ์ดบนสนามที่มี Act ให้กดใช้ได้ตอนนี้
+  // (ย้ายไปเป็นปุ่ม “⚡ Act” บนแถบด้านบนข้างปุ่ม Counter แล้ว — ไม่แสดงปุ่มบนตัวการ์ดอีก)
   function renderActBtn(uid: string) {
     const n = actsOf(uid).length;
-    if (n === 0) return null;
+    if (n === 0 || !ACT_BTN_ON_CARD) return null;
     return (
       <button type="button" title="Act — ความสามารถที่กดใช้เองได้ใน Main Phase ของเรา" data-testid={`act-btn-${uid}`}
         onClick={e => { e.stopPropagation(); setActMenu(uid); }} onMouseDown={e => e.stopPropagation()}
         className="absolute bottom-[0.3em] left-[0.3em] z-30 pointer-events-auto bg-amber-500 hover:bg-amber-400 active:bg-amber-300 text-slate-900 font-extrabold rounded-md leading-none shadow-lg ring-2 ring-amber-200 animate-pulse flex items-center justify-center cursor-pointer"
         // ขนาดอิงตามการ์ด (em) แต่ไม่เล็กกว่า 12px / ปุ่มสูง ≥ 28px กว้าง ≥ 44px — กดง่ายทั้งเมาส์และจอสัมผัส แม้การ์ดบนสนามจะเล็ก
         style={{ fontSize: "max(1.1em, 12px)", minWidth: "44px", minHeight: "28px", padding: "0.3em 0.7em" }}>ACT{n > 1 ? ` ×${n}` : ""}</button>
+    );
+  }
+
+  // รายการการ์ดที่มี Act ให้ใช้ (เปิดจากปุ่ม ⚡ Act บนแถบด้านบน เมื่อมีมากกว่า 1 ใบ) → เลือกใบแล้วเปิดเมนู Act ของใบนั้น
+  function renderActList() {
+    if (!showActList || game.winner || mainActs.length === 0) return null;
+    const uids = Array.from(new Set(mainActs.map(o => o.uid)));
+    return (
+      <div className="fixed inset-0 bg-black/75 z-[57] flex items-center justify-center p-4" onClick={() => setShowActList(false)}>
+        <div className="bg-slate-900 text-slate-100 border-2 border-amber-400 rounded-2xl p-5 max-w-md w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <h3 className="font-display text-xl font-bold text-amber-300 mb-1">⚡ Act ที่ใช้ได้</h3>
+          <p className="text-xs text-slate-400 mb-3">เลือกการ์ดที่ต้องการใช้ Act · ใช้ได้ใน Main Phase ของเทิร์นเรา</p>
+          <div className="flex flex-col gap-2 mb-3">
+            {uids.map(uid => {
+              const fc = [...me.monsters, ...itemsOf(me)].find(m => m.uid === uid);
+              const c = fc ? cardOf(fc.cardId) : undefined;
+              const opts = actsOf(uid);
+              const info = opts[0] ? actInfo(game, mySide, uid, opts[0].skill) : null;
+              return (
+                <button key={uid} type="button" data-testid={`act-pick-${uid}`} onClick={() => { setShowActList(false); setActMenu(uid); }}
+                  className="text-left rounded-xl border border-amber-500/60 bg-slate-800/70 hover:bg-slate-700 p-3 transition">
+                  <div className="font-bold text-amber-200">{c?.name ?? "การ์ด"}{fc && !isItemUid(me, uid) ? <span className="text-xs text-slate-400 font-normal"> · ช่อง{POSITION_NAMES[fc.position]}</span> : <span className="text-xs text-slate-400 font-normal"> · ไอเทม</span>}{opts.length > 1 ? <span className="text-xs text-amber-300"> · {opts.length} Act</span> : null}</div>
+                  {info && <div className="text-xs text-slate-300 mt-1 leading-snug line-clamp-2">{info.text}</div>}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" onClick={() => setShowActList(false)} className="w-full py-2 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ปิด</button>
+        </div>
+      </div>
     );
   }
 
@@ -3241,6 +3291,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       {renderFreeCallModal()}
       {renderSoulAskModal()}
       {renderZoneCallModal()}
+      {renderActList()}
       {renderActMenu()}
       {mode === "multiplayer" && <ChatPanel messages={chat} peerName={peerName || "เพื่อน"} myName={myName || "คุณ"} onSend={sendChat} />}
       {oppZoneCall && !game.winner && (

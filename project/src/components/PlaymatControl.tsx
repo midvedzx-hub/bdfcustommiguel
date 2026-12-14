@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Palette, Upload, RotateCcw } from "lucide-react";
 import { compressImage } from "@/storage";
-import { PLAYMAT_PRESETS, getPlaymat, playmatBackground, setPlaymat, subscribePlaymat } from "@/game/playmat";
+import { PLAYMAT_PRESETS, ZONE_PRESETS, getPlaymat, playmatBackground, setPlaymat, subscribePlaymat } from "@/game/playmat";
 
 // เนื้อหาหมวด “สนาม” ในหน้าต่าง Customize: เปลี่ยนรูป/ธีมสนามฝั่งเรา (ตกแต่งอย่างเดียว)
 export function PlaymatPanel() {
@@ -57,6 +57,34 @@ export function PlaymatPanel() {
             </div>
           )}
 
+          {/* ช่องบนสนาม: ทำให้โปร่งใส/ซ่อน เพื่อไม่บังรูปสนาม */}
+          <div className="mb-3 border-t border-slate-700 pt-3">
+            <div className="text-xs font-bold text-slate-200 mb-1.5">ช่องบนสนาม (ฮกเหลี่ยมมอนสเตอร์ เกจ เด็ค ดรอป เซ็ท ฯลฯ)</div>
+            <div className="grid grid-cols-3 gap-2 mb-2">
+              {ZONE_PRESETS.map(z => {
+                const on = s.zoneAlpha === z.v.zoneAlpha && s.zoneLabels === z.v.zoneLabels && s.zoneBorder === z.v.zoneBorder;
+                return (
+                  <button key={z.id} onClick={() => setPlaymat(z.v)} title={z.hint}
+                    className={`rounded-lg border-2 px-2 py-1.5 text-[11px] text-white transition ${on ? "border-cyan-300 bg-cyan-900/40" : "border-slate-700 hover:border-slate-400 bg-slate-900/60"}`}>
+                    <div className="font-bold">{z.name}</div>
+                    <div className="text-[10px] text-slate-400 leading-tight">{z.hint}</div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex justify-between text-xs text-slate-300 mb-1"><span>ความทึบของพื้นช่อง</span><span>{s.zoneAlpha}%{s.zoneAlpha === 0 ? " (ใสเต็ม)" : ""}</span></div>
+            <input type="range" min={0} max={100} value={s.zoneAlpha} onChange={e => setPlaymat({ zoneAlpha: parseInt(e.target.value) })} className="w-full accent-cyan-400 mb-2" />
+            <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer mb-1">
+              <span>แสดงเส้นขอบช่อง</span>
+              <input type="checkbox" checked={s.zoneBorder} onChange={e => setPlaymat({ zoneBorder: e.target.checked })} />
+            </label>
+            <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer">
+              <span>แสดงป้ายชื่อช่อง (เกจ / ดรอป / เซ็ท / ไอเทม ...)</span>
+              <input type="checkbox" checked={s.zoneLabels} onChange={e => setPlaymat({ zoneLabels: e.target.checked })} />
+            </label>
+            <div className="text-[10px] text-slate-500 mt-1.5">ตกแต่งอย่างเดียว ไม่กระทบเกม · ใช้กับสนามทั้งสองฝั่งบนหน้าจอของเรา · ช่องยังกดและลากการ์ดวางได้ตามเดิมแม้มองไม่เห็น</div>
+          </div>
+
           <div className="space-y-2 mb-3 border-t border-slate-700 pt-3">
             <label className="flex items-center justify-between gap-2 text-xs text-slate-200 cursor-pointer">
               <span>ให้เพื่อนเห็นสนามของเรา</span>
@@ -69,7 +97,7 @@ export function PlaymatPanel() {
           </div>
 
           {msg && <div className="text-xs text-amber-300 mb-2">{msg}</div>}
-          <button onClick={() => { setPlaymat({ preset: "default", custom: "", dim: 25 }); setMsg(""); }} className="text-xs text-slate-400 hover:text-white flex items-center gap-1"><RotateCcw size={12} /> กลับเป็นค่าเริ่มต้น</button>
+          <button onClick={() => { setPlaymat({ preset: "default", custom: "", dim: 25, zoneAlpha: 100, zoneLabels: true, zoneBorder: true }); setMsg(""); }} className="text-xs text-slate-400 hover:text-white flex items-center gap-1"><RotateCcw size={12} /> กลับเป็นค่าเริ่มต้น</button>
     </div>
   );
 }

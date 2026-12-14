@@ -26,9 +26,22 @@ export const PLAYMAT_PRESETS: PlaymatPreset[] = [
     css: () => "linear-gradient(180deg,#111827,#030712)" },
 ];
 
-export interface PlaymatSettings { preset: string; custom: string; dim: number; share: boolean; showPeer: boolean } // share = ให้เพื่อนเห็นสนามเรา · showPeer = แสดงสนามที่เพื่อนตั้ง // dim 0-70 = ความมืดทับรูปเพื่อให้การ์ดอ่านง่าย
+export interface PlaymatSettings { preset: string; custom: string; dim: number; share: boolean; showPeer: boolean; zoneAlpha: number; zoneLabels: boolean; zoneBorder: boolean } // share = ให้เพื่อนเห็นสนามเรา · showPeer = แสดงสนามที่เพื่อนตั้ง // dim 0-70 = ความมืดทับรูปเพื่อให้การ์ดอ่านง่าย
 const KEY = "cbf_playmat";
-const DEFAULT: PlaymatSettings = { preset: "default", custom: "", dim: 25, share: true, showPeer: true };
+const DEFAULT: PlaymatSettings = { preset: "default", custom: "", dim: 25, share: true, showPeer: true, zoneAlpha: 100, zoneLabels: true, zoneBorder: true };
+
+// ช่องบนสนาม (ฮกเหลี่ยมมอนสเตอร์ เกจ เด็ค ดรอป เซ็ท แผงแฟลก/ไอเทม/บัดดี้ แถบพลังชีวิต): ปรับให้โปร่งใส/ซ่อนได้ เพื่อให้เห็นรูปสนามที่อัปโหลดไว้ — ตกแต่งอย่างเดียว ไม่กระทบเกม
+// alpha 0-1 = ความทึบของพื้นช่อง · labels = แสดงป้ายชื่อช่อง (เกจ/ดรอป/เซ็ท/...) · border = แสดงเส้นขอบช่อง
+export interface ZoneTheme { alpha: number; labels: boolean; border: boolean }
+export const zoneThemeOf = (s: PlaymatSettings): ZoneTheme => ({ alpha: Math.min(1, Math.max(0, s.zoneAlpha / 100)), labels: s.zoneLabels, border: s.zoneBorder });
+export const ZONE_PRESETS: { id: string; name: string; hint: string; v: Pick<PlaymatSettings, "zoneAlpha" | "zoneLabels" | "zoneBorder"> }[] = [
+  { id: "solid", name: "ปกติ", hint: "ช่องทึบเหมือนเดิม", v: { zoneAlpha: 100, zoneLabels: true, zoneBorder: true } },
+  { id: "glass", name: "โปร่งใส", hint: "พื้นช่องใส เห็นรูปสนาม แต่ยังมีเส้นขอบและป้ายชื่อบาง ๆ", v: { zoneAlpha: 12, zoneLabels: true, zoneBorder: true } },
+  { id: "none", name: "ไม่แสดงเลย", hint: "ซ่อนพื้น เส้นขอบ และป้ายชื่อช่องทั้งหมด เหลือแต่การ์ด", v: { zoneAlpha: 0, zoneLabels: false, zoneBorder: false } },
+];
+// สีพื้นช่องตามความทึบ (alpha=1 เท่ากับสีเดิมทุกประการ: #3b4252 → #252a36, ขอบ #9f1d1d)
+export const zoneFill = (a: number) => `linear-gradient(160deg, rgba(59,66,82,${a}), rgba(37,42,54,${a}))`;
+export const zoneRim = (t: ZoneTheme) => (t.border ? `rgba(159,29,29,${Math.max(0.5, t.alpha)})` : "transparent");
 
 function load(): PlaymatSettings {
   try {
@@ -41,6 +54,9 @@ function load(): PlaymatSettings {
       dim: typeof o.dim === "number" ? Math.min(70, Math.max(0, o.dim)) : 25,
       share: o.share !== false,
       showPeer: o.showPeer !== false,
+      zoneAlpha: typeof o.zoneAlpha === "number" && isFinite(o.zoneAlpha) ? Math.min(100, Math.max(0, o.zoneAlpha)) : 100,
+      zoneLabels: o.zoneLabels !== false,
+      zoneBorder: o.zoneBorder !== false,
     };
   } catch { return { ...DEFAULT }; }
 }
@@ -80,7 +96,7 @@ export function sanitizePlaymat(v: unknown): PlaymatSettings | null {
   const preset = typeof o.preset === "string" && PLAYMAT_PRESETS.some(p => p.id === o.preset) ? o.preset : "default";
   const image = typeof o.image === "string" && o.image.length <= MAX_WIRE_IMG && IMG_RE.test(o.image) ? o.image : "";
   const dim = typeof o.dim === "number" && isFinite(o.dim) ? Math.min(70, Math.max(0, o.dim)) : 25;
-  return { preset, custom: image, dim, share: true, showPeer: true };
+  return { preset, custom: image, dim, share: true, showPeer: true, zoneAlpha: 100, zoneLabels: true, zoneBorder: true };
 }
 
 // ย่อรูปสนามให้เล็กลงก่อนส่ง (ให้ส่งผ่านเน็ตได้เร็ว) — แคชไว้ไม่ย่อซ้ำ
