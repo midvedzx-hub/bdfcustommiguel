@@ -420,8 +420,25 @@ function passiveEffects(g: GameState, side: Side, type: AutoEffectType): { e: Au
     if (c) scan(c, f, [...(c.autoSkills ?? []), ...(f.grantedSkills ?? []), ...(f.tempGrantedSkills ?? [])]);
   });
   activeSetCards(g[side]).forEach(c => scan(c, null, c.autoSkills ?? []));
+  // ความสามารถถาวรประจำ Flag (ไม่ใช่การ์ดบนสนาม จึงไม่ถูก Nullify)
+  const fs = g[side].flagSkills;
+  if (fs && fs.length > 0) scan(flagAsCard(g, side), null, fs);
   return out;
 }
+
+// Flag ในร่างการ์ดจำลอง (ใช้เป็น "ผู้ถือความสามารถ" ตอนคำนวณ/แสดงข้อความ)
+function flagAsCard(g: GameState, side: Side): Card {
+  const p = g[side];
+  return { id: `flag:${p.flagId}`, name: `Flag ${p.flagName ?? ""}`.trim(), type: "Spell", flagId: p.flagId, callCost: 0, callCostType: "Gauge", power: 0, critical: 0, defense: 0, size: 0, image: "", customText: "", autoSkills: p.flagSkills ?? [] } as unknown as Card;
+}
+// โบนัสกติกาถาวร (sizeLimitUp / setLimitUp / buddyGiftUp / drawUp) รวมจาก Flag และการ์ดบนสนาม/Set ของ side
+function ruleBonus(g: GameState, side: Side, type: AutoEffectType): number {
+  let n = 0;
+  passiveEffects(g, side, type).forEach(({ e }) => { n += Math.max(0, Math.floor(e.value || 0)); });
+  return n;
+}
+export const maxSizeOf = (g: GameState, side: Side) => g.rules.maxSize + ruleBonus(g, side, "sizeLimitUp");
+export const maxSetOf = (g: GameState, side: Side) => g.rules.maxSet + ruleBonus(g, side, "setLimitUp");
 
 // ความสามารถถาวร "protectDestroy": มีการ์ดบนสนามของ side (ที่ความสามารถยังไม่ถูก Nullify) คุ้มครองการ์ด fc ที่ชื่อ/คุณสมบัติ/World ตรงเงื่อนไข ไม่ให้ถูกทำลาย
 // via = "effect" (จากความสามารถ) หรือ "battle" (จากการต่อสู้) — คืนชื่อการ์ดตัวให้การคุ้มครอง (หรือ null ถ้าไม่มี)
@@ -1721,7 +1738,9 @@ export function drawPhase(state: GameState, side: Side): Result {
   if (state.phase !== "draw") return { state, ok: false, msg: "ตอนนี้ไม่ใช่ Draw Phase" };
   const g = structuredClone(state);
   log(g, `${nameOf(side)} Draw Phase`);
-  mDraw(g, side, 1);
+  const extraDraw = ruleBonus(g, side, "drawUp");
+  if (extraDraw > 0) log(g, `จั่วเพิ่ม ${extraDraw} ใบ จากความสามารถถาวร`);
+  mDraw(g, side, 1 + extraDraw);
   if (!g.winner) g.phase = "charge";
   return { state: g, ok: true, msg: "จั่วการ์ดแล้ว เข้าสู่ Charge & Draw" };
 }
@@ -1917,8 +1936,8 @@ function checkCall(g: GameState, side: Side, card: Card, position: number, ignor
   // Size 0 วางได้เสมอ ไม่นับรวมขีดจำกัด Size (การ์ดเงื่อนไขที่ออกจากสนามไม่นับ Size)
   const currentSize = totalMonsterSize(p) - p.monsters.filter(m => absorbUids.includes(m.uid) || m.uid === replaceUid).reduce((sum, m) => sum + sizeOfFc(m), 0);
   const callSize = Math.max(0, card.size + sizeModWhenCalled(g, side, card) + handBuffOf(g, side, card).size); // สกิลลด Size ของตัวเอง (ถ้าเงื่อนไขครบ) นับตอนลงสนามด้วย
-  if (!ignoreSize && callSize > 0 && currentSize + callSize > g.rules.maxSize)
-    return `Size เกิน: ในสนามมี Size รวม ${currentSize} + ${card.name} (Size ${callSize}) = ${currentSize + callSize} เกินขีดจำกัด ${g.rules.maxSize}`;
+  if (!ignoreSize && callSize > 0 && currentSize + callSize > maxSizeOf(g, side))
+    return `Size เกิน: ในสนามมี Size รวม ${currentSize} + ${card.name} (Size ${callSize}) = ${currentSize + callSize} เกินขีดจำกัด ${maxSizeOf(g, side)}`;
 
   let soulN = Math.max(0, card.callSoulFromDeck ?? 0);
   if (card.callSoulAny) {
@@ -1982,7 +2001,7 @@ function placeCalled(g: GameState, side: Side, cardId: string, card: Card, posit
     p.buddiesCalled = [...calledBuddies, cardId];
     p.buddyCalledThisGame = myBuddies.every(b => p.buddiesCalled!.includes(b));
     log(g, `Buddy Call "${card.name}"! ได้รับ Buddy Gift`);
-    if (g.rules.buddyCallLife > 0) mLife(g, side, g.rules.buddyCallLife);
+    { const bl = g.rules.buddyCallLife + ruleBonus(g, side, "buddyGiftUp"); if (bl > 0) mLife(g, side, bl); }
   }
   bumpCounter(g, side, "call");
   applyEffects(g, side, card, "onCall", { fc });
@@ -2244,9 +2263,7 @@ function recalcAurasCore(g: GameState) {
     });
     activeSetCards(p).forEach(c => runCond(c, null));
     // ความสามารถประจำ Flag (สกิลถาวร): ทำงานเหมือนการ์ดที่ไม่มีตัวการ์ดบนสนาม
-    if (p.flagSkills && p.flagSkills.length > 0) {
-      runCond({ id: `flag:${p.flagId}`, name: `Flag ${p.flagName ?? ""}`.trim(), type: "Spell", flagId: p.flagId, callCost: 0, callCostType: "Gauge", power: 0, critical: 0, defense: 0, size: 0, image: "", customText: "", autoSkills: p.flagSkills } as unknown as Card, null);
-    }
+    if (p.flagSkills && p.flagSkills.length > 0) runCond(flagAsCard(g, side), null);
 
     // handBuff (ไม่ติ๊ก "เฉพาะตอนอยู่บนมือ"): การ์ดที่ลงสนามแล้วและตรงเงื่อนไขได้บัฟต่อ ตราบที่การ์ดต้นทางยังอยู่บนสนาม (ไม่นับการ์ดต้นทางเอง)
     const runHandKeep = (c: Card, self: FieldCard | null) => {
@@ -2466,7 +2483,10 @@ export function effCostCard<T extends Card>(g: GameState, side: Side, card: T): 
 function condBuffTargets(g: GameState, side: Side, e: AutoEffect, self: FieldCard | null): FieldCard[] {
   const tn = (e.targetName ?? "").trim().toLowerCase();
   const out: FieldCard[] = [];
-  if (e.targetAll) return [...g[side].monsters]; // มอนสเตอร์ของเราทุกใบ
+  const tSide: Side = e.targetOpp ? other(side) : side; // targetOpp = ฝั่งศัตรู
+  if (e.targetAll) return [...g[tSide].monsters]; // มอนสเตอร์ทุกใบของฝั่งนั้น
+  const attrs = splitAlts(e.targetAttr);
+  if (attrs.length > 0) return g[tSide].monsters.filter(m => { const c = cardOfFc(m); return !!c && attrs.some(a => altHas(c.attribute, a)); }); // ตามคุณสมบัติ
   if (tn) fieldCardsOf(g[side]).forEach(t => { if (textHas(cardOfFc(t)?.name, tn)) out.push(t); });
   if (self && (!tn || e.includeSelf) && !out.includes(self)) out.push(self);
   return out;
@@ -2508,8 +2528,8 @@ function placeSet(g: GameState, side: Side, handIndex: number): string | null {
   const cardId = p.hand[handIndex];
   const card = cardId ? getCard(cardId) : undefined;
   if (!card) return "ไม่พบการ์ดใบนี้ในมือ";
-  if (p.setZone.length >= g.rules.maxSet)
-    return `ช่อง Set เต็มแล้ว (สูงสุด ${g.rules.maxSet} ใบ) — ต้องรอให้การ์ด Set เดิมถูกทำลายหรือถูกใช้ไปก่อน`;
+  if (p.setZone.length >= maxSetOf(g, side))
+    return `ช่อง Set เต็มแล้ว (สูงสุด ${maxSetOf(g, side)} ใบ) — ต้องรอให้การ์ด Set เดิมถูกทำลายหรือถูกใช้ไปก่อน`;
   const lim = setLimit(card);
   const same = p.setZone.filter(id => getCard(id)?.name === card.name).length;
   if (same >= lim)
@@ -2664,7 +2684,7 @@ function equipCardToField(g: GameState, side: Side, cardId: string, card: Card, 
     p.buddiesCalled = [...calledBuddies, cardId];
     p.buddyCalledThisGame = myBuddies.every(b => p.buddiesCalled!.includes(b));
     log(g, `Buddy Call "${card.name}"! ได้รับ Buddy Gift`);
-    if (g.rules.buddyCallLife > 0) mLife(g, side, g.rules.buddyCallLife);
+    { const bl = g.rules.buddyCallLife + ruleBonus(g, side, "buddyGiftUp"); if (bl > 0) mLife(g, side, bl); }
   }
   applyEffects(g, side, card, "onCall", { fc });
   if (isBuddyCall) applyEffects(g, side, card, "onBuddyCall", { fc });
@@ -2813,8 +2833,8 @@ export function setCard(state: GameState, side: Side, handIndex: number): Result
   if (callSelfEffect(card)) return { state, ok: false, msg: `${card.name} มี Counter “คอลการ์ดใบนี้จากมือ” — ใช้ได้จากมือเท่านั้น Set คว่ำไม่ได้` };
   if (!card.autoSkills?.some(s => s.trigger === "onCounter"))
     return { state, ok: false, msg: `${card.name} ไม่มีสกิล Counter หรือคีย์เวิร์ด Set จึง Set ไม่ได้` };
-  if (p.setZone.length >= g.rules.maxSet)
-    return { state, ok: false, msg: `ช่อง Set เต็มแล้ว (สูงสุด ${g.rules.maxSet} ใบ)` };
+  if (p.setZone.length >= maxSetOf(g, side))
+    return { state, ok: false, msg: `ช่อง Set เต็มแล้ว (สูงสุด ${maxSetOf(g, side)} ใบ)` };
   const costErr = payCost(g, side, card);
   if (costErr) return { state, ok: false, msg: `Set ${card.name} ไม่ได้ — ${costErr}` };
   p.hand.splice(handIndex, 1);

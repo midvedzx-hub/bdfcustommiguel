@@ -411,8 +411,8 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
         const amt = condBuffAmounts(eff);
         const setAmt = (k: "bPower" | "bCritical" | "bDefense" | "bSize", v: number) => onChange({ ...eff, bPower: amt.power, bCritical: amt.critical, bDefense: amt.defense, bSize: amt.size, [k]: v });
         const amtIn = (label: string, k: "bPower" | "bCritical" | "bDefense", val: number, w: string) => (
-          <label className="flex items-center gap-1">{label} +
-            <input type="number" min={0} value={val} onChange={e => setAmt(k, Math.max(0, parseInt(e.target.value) || 0))} className={`${num} !py-0.5 text-xs ${w}`} />
+          <label className="flex items-center gap-1">{label}
+            <input type="number" value={val} onChange={e => setAmt(k, parseInt(e.target.value) || 0)} className={`${num} !py-0.5 text-xs ${w}`} />
           </label>
         );
         return (
@@ -444,9 +444,13 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
             <input value={eff.condText ?? ""} onChange={e => onChange({ ...eff, condText: e.target.value })} placeholder='เช่น Magia Vendar, Aelfa' className={`${num} !py-0.5 text-xs w-52`} />
             <span className="basis-full" />
             <span>ผู้ได้รับบัฟ:</span>
-            <label className="flex items-center gap-1"><input type="checkbox" checked={!!eff.targetAll} onChange={e => onChange({ ...eff, targetAll: e.target.checked || undefined })} /> มอนสเตอร์ของเราทุกใบ</label>
-            {!eff.targetAll && <input value={eff.targetName ?? ""} onChange={e => onChange({ ...eff, targetName: e.target.value })} placeholder="ว่าง = การ์ดใบนี้ / พิมพ์ชื่อการ์ด" className={`${num} !py-0.5 text-xs w-56`} />}
-            {!eff.targetAll && (eff.targetName ?? "").trim() !== "" && (
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!eff.targetAll} onChange={e => onChange({ ...eff, targetAll: e.target.checked || undefined })} /> มอนสเตอร์ทุกใบ</label>
+            <label className="flex items-center gap-1" title="เปลี่ยนผู้รับเป็นมอนสเตอร์ฝั่งศัตรู (ใส่ค่าติดลบเพื่อลดพลังศัตรูได้)"><input type="checkbox" checked={!!eff.targetOpp} onChange={e => onChange({ ...eff, targetOpp: e.target.checked || undefined })} /> ของศัตรู</label>
+            <label className="flex items-center gap-1" title="เลือกเฉพาะมอนสเตอร์ที่มีคุณสมบัติ (attribute) ตามนี้ หลายค่าคั่นด้วย ,">เฉพาะคุณสมบัติ
+              <input value={eff.targetAttr ?? ""} onChange={e => onChange({ ...eff, targetAttr: e.target.value || undefined })} placeholder="เช่น Dragon" className={`${num} !py-0.5 text-xs w-32`} />
+            </label>
+            {!eff.targetAll && !eff.targetOpp && !(eff.targetAttr ?? "").trim() && <input value={eff.targetName ?? ""} onChange={e => onChange({ ...eff, targetName: e.target.value })} placeholder="ว่าง = การ์ดใบนี้ / พิมพ์ชื่อการ์ด" className={`${num} !py-0.5 text-xs w-56`} />}
+            {!eff.targetAll && !eff.targetOpp && !(eff.targetAttr ?? "").trim() && (eff.targetName ?? "").trim() !== "" && (
               <label className="flex items-center gap-1"><input type="checkbox" checked={!!eff.includeSelf} onChange={e => onChange({ ...eff, includeSelf: e.target.checked })} /> รวมการ์ดใบนี้ด้วย</label>
             )}
             <span className="basis-full" />

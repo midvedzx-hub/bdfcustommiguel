@@ -88,6 +88,10 @@ export function effectText(e: AutoEffect): string {
     case "damageShield": return `ขณะการ์ดนี้อยู่ในสนาม ความเสียหายที่เราได้รับลดลง ${v} หน่วย (ต่อครั้ง)`;
     case "sweepAttack": return `ตอนโจมตี การ์ดนี้โจมตีมอนสเตอร์ทุกใบในสนามศัตรู (ทีละใบ) และโจมตีผู้เล่นศัตรูด้วย${e.requireLink ? " — ทำงานเฉพาะตอน Link Attack" : ""}`;
     case "extraItemSlot": return `ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น ${v} ช่อง (ติดตั้งไอเทมได้ ${v + 1} ใบโดยไม่ทับของเดิม)`;
+    case "sizeLimitUp": return `Size รวมสูงสุดของมอนสเตอร์ในสนามเราเพิ่มขึ้น ${v}`;
+    case "setLimitUp": return `ช่อง Set เก็บการ์ดได้เพิ่มขึ้น ${v} ใบ`;
+    case "buddyGiftUp": return `ตอน Buddy Call ได้ Life เพิ่มขึ้นอีก ${v}`;
+    case "drawUp": return `Draw Phase จั่วเพิ่มขึ้น ${v} ใบ`;
     case "dropCallFree": {
       const w = e.dropCallTurns === "mine" ? "ตอนเริ่มเทิร์นของเรา" : e.dropCallTurns === "opp" ? "ตอนเริ่มเทิร์นของศัตรู" : "ตอนเริ่มเทิร์นของทุกฝ่าย";
       return `เมื่อการ์ดนี้อยู่ในสุสาน ${w} สามารถ Call การ์ดนี้ลงสนามโดยไม่จ่าย Call Cost ได้`;
@@ -156,7 +160,8 @@ export function effectText(e: AutoEffect): string {
     }
     case "condBuff": {
       const amt = condBuffAmounts(e);
-      const gain = [amt.power ? `Power +${amt.power}` : "", amt.critical ? `Critical +${amt.critical}` : "", amt.defense ? `Defense +${amt.defense}` : "", amt.size ? `Size ${amt.size > 0 ? "+" : ""}${amt.size}` : ""].filter(Boolean).join(" และ ") || "บัฟ";
+      const sg = (n: number) => (n > 0 ? `+${n}` : `${n}`);
+      const gain = [amt.power ? `Power ${sg(amt.power)}` : "", amt.critical ? `Critical ${sg(amt.critical)}` : "", amt.defense ? `Defense ${sg(amt.defense)}` : "", amt.size ? `Size ${amt.size > 0 ? "+" : ""}${amt.size}` : ""].filter(Boolean).join(" และ ") || "บัฟ";
       const where = e.condWhere === "opponent" ? "ฝั่งศัตรู" : e.condWhere === "any" ? "ทั้งสองฝั่ง" : "ของเรา";
       const kind = e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ";
       const need = (e.condText ?? "").trim();
@@ -164,7 +169,9 @@ export function effectText(e: AutoEffect): string {
       const cond = (e.calledDistinct ?? 0) > 0
         ? `เมื่อเราคอลการ์ดที่มี${kind} “${need}” ครบ ${e.calledDistinct} ใบ (ไม่ซ้ำกัน) ในเกมนี้ `
         : need ? `ถ้าในสนาม${where}มีการ์ดใบอื่นที่มี${kind} “${need}” ` : "";
-      const target = e.targetAll ? "มอนสเตอร์ของเราทุกใบ" : tn ? (e.includeSelf ? `การ์ดใบนี้และการ์ดชื่อ “${tn}” ของเรา` : `การ์ดชื่อ “${tn}” ของเรา`) : "การ์ดใบนี้";
+      const attrTxt = (e.targetAttr ?? "").trim();
+      const whoTxt = e.targetOpp ? "ของศัตรู" : "ของเรา";
+      const target = e.targetOpp || attrTxt ? `มอนสเตอร์${attrTxt ? `ที่มีคุณสมบัติ “${attrTxt}” ` : ""}${whoTxt}${attrTxt ? "ทุกใบ" : "ทุกใบ"}` : e.targetAll ? "มอนสเตอร์ของเราทุกใบ" : tn ? (e.includeSelf ? `การ์ดใบนี้และการ์ดชื่อ “${tn}” ของเรา` : `การ์ดชื่อ “${tn}” ของเรา`) : "การ์ดใบนี้";
       const gainKws = (e.grantKw ?? []).map(t => SOUL_GRANT_KEYWORDS.find(k => k.value === t)?.label ?? String(t));
       const hasStat = !!(amt.power || amt.critical || amt.defense || amt.size);
       const gainAll = [...(hasStat || gainKws.length === 0 ? [gain] : []), ...gainKws].join(" และ ");

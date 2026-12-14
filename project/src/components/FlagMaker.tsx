@@ -13,19 +13,15 @@ import { FlagInfoDialog } from "@/components/FlagInfo";
 
 // ความสามารถประจำ Flag ที่เกมทำตามจริง (สกิลถาวร เช่น บัฟมีเงื่อนไข / ให้คีย์เวิร์ดกับมอนสเตอร์ของเรา)
 function FlagSkillsEditor({ skills, onChange }: { skills: AutoSkill[]; onChange: (s: AutoSkill[]) => void }) {
-  const flawless: AutoSkill = {
-    trigger: "continuous", name: "Flawless",
-    effects: [{ type: "condBuff", value: 1, bCritical: 1, grantKw: ["penetrate"], targetAll: true, calledDistinct: 4, condMatch: "attr", condText: "Four Demon General" }],
-  };
   const setSkill = (i: number, sk: AutoSkill) => onChange(skills.map((x, j) => (j === i ? sk : x)));
   return (
     <div className="rounded-xl border border-cyan-800/60 bg-slate-800/40 p-3">
       <div className="text-sm font-semibold text-cyan-300 mb-1">ความสามารถประจำ Flag ที่เกมทำตามจริง</div>
-      <div className="text-[11px] text-slate-400 mb-3">ช่อง “กฎพิเศษ” ด้านบนเป็นข้อความอธิบายอย่างเดียว ถ้าอยากให้เกมบังคับผลจริง ให้เพิ่มความสามารถตรงนี้ (รองรับสกิลถาวรแบบ “บัฟมีเงื่อนไข”: เงื่อนไขนับการ์ดที่เคยคอลในเกมนี้ / มีการ์ดบนสนาม · ให้ Power/Critical/Defense และคีย์เวิร์ดกับมอนสเตอร์ของเราทุกใบหรือเฉพาะบางใบ)</div>
+      <div className="text-[11px] text-slate-400 mb-3">ช่อง “กฎพิเศษ” ด้านบนเป็นข้อความอธิบายอย่างเดียว ถ้าอยากให้เกมบังคับผลจริง ให้เพิ่มความสามารถตรงนี้ (รองรับความสามารถถาวรทุกแบบ เช่น บัฟมีเงื่อนไขให้มอนสเตอร์ทุกใบ/เฉพาะคุณสมบัติ/ฝั่งศัตรู, ลด Call Cost, ลดดาเมจ, ช่องไอเทม/Set/Size เพิ่ม, จั่ว/Buddy Gift เพิ่ม, กันถูกทำลาย)</div>
       {skills.map((sk, i) => (
         <div key={i} className="rounded-lg border border-slate-700 bg-slate-900/60 p-3 mb-3">
           <div className="flex items-center gap-2 mb-2">
-            <input value={sk.name ?? ""} onChange={e => setSkill(i, { ...sk, name: e.target.value })} placeholder="ชื่อความสามารถ เช่น Flawless" className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-cyan-500" />
+            <input value={sk.name ?? ""} onChange={e => setSkill(i, { ...sk, name: e.target.value })} placeholder="ชื่อความสามารถ (ไม่บังคับ)" className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-cyan-500" />
             <button type="button" onClick={() => onChange(skills.filter((_, j) => j !== i))} className="p-1.5 bg-rose-900/60 hover:bg-rose-800 rounded-lg" title="ลบความสามารถนี้"><Trash2 size={14} /></button>
           </div>
           {sk.effects.map((eff, k) => (
@@ -36,9 +32,9 @@ function FlagSkillsEditor({ skills, onChange }: { skills: AutoSkill[]; onChange:
           <AddEffectButton onPick={t => setSkill(i, { ...sk, effects: [...sk.effects, newEffect(t)] })} label="เพิ่มผลลัพธ์" className="px-2.5 py-1 text-xs rounded-lg bg-cyan-700 hover:bg-cyan-600" />
         </div>
       ))}
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => onChange([...skills, { trigger: "continuous", effects: [newEffect("condBuff")] }])} className="px-3 py-1.5 text-xs rounded-lg bg-slate-700 hover:bg-slate-600 flex items-center gap-1"><Plus size={12} /> เพิ่มความสามารถ (บัฟมีเงื่อนไข)</button>
-        <button type="button" onClick={() => onChange([...skills, structuredClone(flawless)])} className="px-3 py-1.5 text-xs rounded-lg bg-violet-700 hover:bg-violet-600" title="เมื่อเราคอลการ์ดคุณสมบัติ Four Demon General ครบ 4 ใบ มอนสเตอร์ของเราทุกใบ Critical +1 และมี Penetrate">ตัวอย่าง: Flawless (4 จตุรเทพ)</button>
+      <div className="flex flex-wrap gap-2 items-center">
+        <AddEffectButton onPick={t => onChange([...skills, { trigger: "continuous", effects: [newEffect(t)] }])} label="เพิ่มความสามารถถาวร" className="px-3 py-1.5 text-xs rounded-lg bg-cyan-700 hover:bg-cyan-600 flex items-center gap-1" />
+        <span className="text-[11px] text-slate-500">เลือกชนิดจากรายการ (ค้นหาได้) เช่น “บัฟมีเงื่อนไข”, ลด Call Cost, ลดดาเมจที่ได้รับ, ช่องไอเทม/Set/Size เพิ่ม, จั่วเพิ่ม, Buddy Gift เพิ่ม</span>
       </div>
     </div>
   );
