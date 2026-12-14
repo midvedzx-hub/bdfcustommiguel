@@ -654,7 +654,7 @@ function evalCond(g: GameState, side: Side, ctx: SkillCtx, c: SkillCond): boolea
     case "handHas": return cmpNum(me.hand.filter(id => textMatchesCard(getCard(id), c.match, c.text)).length, c.op, Math.max(0, v));
     case "fieldHas": {
       const pools = c.where === "opponent" ? [op] : c.where === "any" ? [me, op] : [me];
-      const n = pools.reduce((s, q) => s + fieldCardsOf(q).filter(f => textMatchesCard(cardOfFc(f), c.match, c.text)).length, 0);
+      const n = pools.reduce((s, q) => s + fieldPresenceOf(q).filter(f => textMatchesCard(f.c, c.match, c.text)).length, 0); // การ์ด Set นับเป็นการ์ดบนสนาม
       return cmpNum(n, c.op, Math.max(0, v));
     }
     default: return true;
@@ -1275,7 +1275,7 @@ function runSkills(
           const dropList = [...pz.dropZone];
           if (isCastLike(card)) { const k = dropList.lastIndexOf(card.id); if (k >= 0 && !ctx.fc) dropList.splice(k, 1); } // เวทที่กำลังร่ายไม่นับเป็นการ์ดในสุสาน
           const has = (nm: string) =>
-            (zones.includes("field") && fieldCardsOf(pz).some(f => textHas(cardOfFc(f)?.name, nm))) ||
+            (zones.includes("field") && fieldPresenceOf(pz).some(f => textHas(f.c?.name, nm))) || // การ์ด Set นับเป็นการ์ดบนสนาม
             (zones.includes("hand") && pz.hand.some(id => textHas(getCard(id)?.name, nm))) ||
             (zones.includes("drop") && dropList.some(id => textHas(getCard(id)?.name, nm)));
           const missing = names.filter(nm => !has(nm));
@@ -2357,6 +2357,12 @@ function soulCondTargets(p: PlayerState, self: FieldCard | null, e: AutoEffect):
 
 // ---- condBuff: เงื่อนไข "ถ้าบนสนามมีการ์ดใบอื่นที่มีคุณสมบัติ/ชื่อ ..." และผู้ได้รับบัฟ ----
 const fieldCardsOf = (q: PlayerState): FieldCard[] => [...q.monsters, ...itemsOf(q)];
+// การ์ดที่ "นับว่าอยู่บนสนาม" เมื่อตรวจเงื่อนไขชื่อ/คุณสมบัติ: มอนสเตอร์/ไอเทมที่ลงสนาม + การ์ด Set ที่เปิดอยู่ในช่อง Set (ไม่นับ Counter ที่วางคว่ำ)
+// uid = uid ของการ์ดบนสนาม (ไว้ข้าม “ตัวเอง”) · การ์ด Set ไม่มี uid
+const fieldPresenceOf = (q: PlayerState): { c: Card | undefined; uid: string }[] => [
+  ...fieldCardsOf(q).map(f => ({ c: cardOfFc(f), uid: f.uid })),
+  ...activeSetCards(q).map(c => ({ c: c as Card | undefined, uid: "" })),
+];
 const textHas = (hay: string | undefined, needle: string) => !!hay && hay.toLowerCase().includes(needle);
 
 // selfToSoul: การ์ดอื่นบนสนามของเราที่ตรงคุณสมบัติ/ชื่อ (ไม่นับตัวเอง) — ว่าง = การ์ดอื่นใดก็ได้
@@ -2395,9 +2401,9 @@ function condBuffMet(g: GameState, side: Side, e: AutoEffect, self: FieldCard | 
   if (!need) return true;
   const opp: Side = side === "host" ? "guest" : "host";
   const sides: Side[] = e.condWhere === "opponent" ? [opp] : e.condWhere === "any" ? [side, opp] : [side];
-  return sides.some(sd => fieldCardsOf(g[sd]).some(f => {
+  return sides.some(sd => fieldPresenceOf(g[sd]).some(f => {
     if (self && f.uid === self.uid) return false; // ไม่นับการ์ดใบที่ถือสกิลนี้เอง
-    const c = cardOfFc(f);
+    const c = f.c; // การ์ด Set ที่เปิดอยู่ก็นับเป็นการ์ดบนสนาม
     return !!c && (e.condMatch === "name" ? textHas(c.name, need) : textHas(c.attribute, need));
   }));
 }
@@ -2458,8 +2464,8 @@ function callCostReduction(g: GameState, side: Side, card: Card): number {
       if (names.length === 0 && attrs.length === 0) return;
       const opp: Side = side === "host" ? "guest" : "host";
       const sides: Side[] = e.condWhere === "opponent" ? [opp] : e.condWhere === "any" ? [side, opp] : [side];
-      const met = sides.some(sd => fieldCardsOf(g[sd]).some(f => {
-        const c = cardOfFc(f);
+      const met = sides.some(sd => fieldPresenceOf(g[sd]).some(f => {
+        const c = f.c; // การ์ด Set นับเป็นการ์ดบนสนาม
         return !!c && (names.some(a => altHas(c.name, a)) || attrs.some(a => altHas(c.attribute, a)));
       }));
       if (met) n += Math.max(0, Math.floor(e.value || 0));

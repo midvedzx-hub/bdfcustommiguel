@@ -2023,8 +2023,9 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     return (
       <button type="button" title="Act — ความสามารถที่กดใช้เองได้ใน Main Phase ของเรา" data-testid={`act-btn-${uid}`}
         onClick={e => { e.stopPropagation(); setActMenu(uid); }} onMouseDown={e => e.stopPropagation()}
-        className="absolute bottom-[0.3em] left-[0.3em] z-30 pointer-events-auto bg-amber-500 hover:bg-amber-400 text-slate-900 font-extrabold px-1.5 rounded leading-tight shadow-lg ring-2 ring-amber-200 animate-pulse"
-        style={{ fontSize: "0.8em" }}>ACT{n > 1 ? ` ×${n}` : ""}</button>
+        className="absolute bottom-[0.3em] left-[0.3em] z-30 pointer-events-auto bg-amber-500 hover:bg-amber-400 active:bg-amber-300 text-slate-900 font-extrabold rounded-md leading-none shadow-lg ring-2 ring-amber-200 animate-pulse flex items-center justify-center cursor-pointer"
+        // ขนาดอิงตามการ์ด (em) แต่ไม่เล็กกว่า 12px / ปุ่มสูง ≥ 28px กว้าง ≥ 44px — กดง่ายทั้งเมาส์และจอสัมผัส แม้การ์ดบนสนามจะเล็ก
+        style={{ fontSize: "max(1.1em, 12px)", minWidth: "44px", minHeight: "28px", padding: "0.3em 0.7em" }}>ACT{n > 1 ? ` ×${n}` : ""}</button>
     );
   }
 

@@ -216,7 +216,7 @@ export const EFFECT_LABELS: { value: AutoEffectType; label: string; hint: string
   { value: "selfToSoul", label: "นำการ์ดใบนี้เข้า Soul ของการ์ดอื่นที่มีคุณสมบัติ…", hint: "ไม่ต้องใส่ค่า" },
   { value: "chooseAddSoul", label: "เลือกการ์ดบนสนาม → นำการ์ดจากมือ/สุสาน/บนกองเข้า Soul", hint: "จำนวนใบที่นำเข้า" },
   { value: "handBuff", label: "บัฟการ์ดบนมือ (ถ้าการ์ดนี้อยู่บนสนาม)", hint: "ตั้งค่าที่เพิ่มในช่องด้านล่าง" },
-  { value: "condBuff", label: "บัฟถาวรแบบมีเงื่อนไข (ถ้าบนสนามมีการ์ด…)", hint: "ค่าที่เพิ่ม เช่น 1 หรือ 5000" },
+  { value: "condBuff", label: "บัฟถาวรแบบมีเงื่อนไข (ถ้าบนสนามมีการ์ด… รวมการ์ด Set)", hint: "ค่าที่เพิ่ม เช่น 1 หรือ 5000" },
 ];
 
 // ชนิดการ์ดที่เลือกได้เมื่อดึงจากสุสาน (dropToSoul / recoverFromDrop)
@@ -335,7 +335,7 @@ export type SkillCondKind =
   | "deck"                    // จำนวนการ์ดในเด็คของเรา
   | "soul"                    // จำนวน Soul ของการ์ดใบนี้
   | "monsters" | "oppMonsters" // จำนวนมอนสเตอร์บนสนาม
-  | "fieldHas"                // มีการ์ดที่ชื่อ/คุณสมบัติตรงอยู่บนสนาม (กี่ใบ ตาม op/value)
+  | "fieldHas"                // มีการ์ดที่ชื่อ/คุณสมบัติตรงอยู่บนสนาม (กี่ใบ ตาม op/value) — การ์ด Set ที่เปิดอยู่นับเป็นการ์ดบนสนามด้วย
   | "myTurn"                  // value 1 = เป็นเทิร์นของเรา · 0 = เป็นเทิร์นศัตรู
   | "counter"                 // จำนวนครั้งที่เหตุการณ์เกิดขึ้น (ดู counter/scope) เช่น เราโจมตีไปกี่ครั้งในเทิร์นนี้
   | "selfCritical" | "selfPower" | "selfDefense" // ค่าปัจจุบัน (รวมบัฟ) ของการ์ดใบนี้
@@ -370,7 +370,7 @@ export const COND_KIND_LABELS: { value: SkillCondKind; label: string }[] = [
   { value: "deck", label: "การ์ดในเด็คของเรา" },
   { value: "soul", label: "Soul ของการ์ดใบนี้" },
   { value: "monsters", label: "มอนสเตอร์บนสนามของเรา" }, { value: "oppMonsters", label: "มอนสเตอร์บนสนามของศัตรู" },
-  { value: "fieldHas", label: "มีการ์ด (ชื่อ/คุณสมบัติ) บนสนาม" },
+  { value: "fieldHas", label: "มีการ์ด (ชื่อ/คุณสมบัติ) บนสนาม (นับการ์ด Set ด้วย)" },
   { value: "myTurn", label: "เทิร์นของใคร (1 = เรา, 0 = ศัตรู)" },
   { value: "counter", label: "จำนวนครั้งที่เกิดเหตุการณ์ (ตี / โดนตี / ร่ายเวท ...)" },
   { value: "selfCritical", label: "Critical ของการ์ดใบนี้" },
