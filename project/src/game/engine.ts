@@ -1394,6 +1394,9 @@ export function createPlayerState(deck: Deck, flag: Flag, _cards: Card[]): Playe
     buddyIds: buddies,
     buddiesCalled: [],
     buddyCalledThisGame: false,
+    flagName: flag.name,
+    flagSkills: flag.autoSkills && flag.autoSkills.length > 0 ? structuredClone(flag.autoSkills) : undefined,
+    calledIds: [],
   };
 }
 
@@ -1951,6 +1954,7 @@ function finishReplaced(g: GameState, side: Side, rep: { cardId: string; soul: s
 
 // วางมอนสเตอร์ลงสนามจริง (หลังจ่ายค่าใช้จ่ายและเอาออกจากมือแล้ว): Soul, Buddy Call (Buddy Gift), เอฟเฟกต์ "เมื่อลงสนาม"
 function placeCalled(g: GameState, side: Side, cardId: string, card: Card, position: number, plan: CallPlan, how: "call" | "impact" = "call") {
+  { const pc = g[side]; const seen = pc.calledIds ?? (pc.calledIds = []); if (!seen.includes(cardId)) seen.push(cardId); } // จำไว้ว่าเคยคอลใบไหน (ไม่ซ้ำ) สำหรับเงื่อนไขนับประวัติ
   const p = g[side];
   const fc = newFieldCard(cardId, position);
   if (plan.soulN > 0) {
@@ -2239,6 +2243,10 @@ function recalcAurasCore(g: GameState) {
       if (c) runCond(c, fc);
     });
     activeSetCards(p).forEach(c => runCond(c, null));
+    // ความสามารถประจำ Flag (สกิลถาวร): ทำงานเหมือนการ์ดที่ไม่มีตัวการ์ดบนสนาม
+    if (p.flagSkills && p.flagSkills.length > 0) {
+      runCond({ id: `flag:${p.flagId}`, name: `Flag ${p.flagName ?? ""}`.trim(), type: "Spell", flagId: p.flagId, callCost: 0, callCostType: "Gauge", power: 0, critical: 0, defense: 0, size: 0, image: "", customText: "", autoSkills: p.flagSkills } as unknown as Card, null);
+    }
 
     // handBuff (ไม่ติ๊ก "เฉพาะตอนอยู่บนมือ"): การ์ดที่ลงสนามแล้วและตรงเงื่อนไขได้บัฟต่อ ตราบที่การ์ดต้นทางยังอยู่บนสนาม (ไม่นับการ์ดต้นทางเอง)
     const runHandKeep = (c: Card, self: FieldCard | null) => {
@@ -2361,6 +2369,11 @@ function moveSelfToSoul(g: GameState, side: Side, self: FieldCard, host: FieldCa
 }
 
 function condBuffMet(g: GameState, side: Side, e: AutoEffect, self: FieldCard | null): boolean {
+  if (e.calledDistinct !== undefined && e.calledDistinct > 0) {
+    // นับประวัติ: เคยคอลการ์ดที่ตรง คุณสมบัติ/ชื่อ ที่ไม่ซ้ำกันครบกี่ใบในเกมนี้ (ไม่สนว่าตอนนี้ยังอยู่บนสนามไหม)
+    const n = new Set((g[side].calledIds ?? []).filter(id => textMatchesCard(getCard(id), e.condMatch, e.condText))).size;
+    return n >= e.calledDistinct;
+  }
   const need = (e.condText ?? "").trim().toLowerCase();
   if (!need) return true;
   const opp: Side = side === "host" ? "guest" : "host";
@@ -2453,6 +2466,7 @@ export function effCostCard<T extends Card>(g: GameState, side: Side, card: T): 
 function condBuffTargets(g: GameState, side: Side, e: AutoEffect, self: FieldCard | null): FieldCard[] {
   const tn = (e.targetName ?? "").trim().toLowerCase();
   const out: FieldCard[] = [];
+  if (e.targetAll) return [...g[side].monsters]; // มอนสเตอร์ของเราทุกใบ
   if (tn) fieldCardsOf(g[side]).forEach(t => { if (textHas(cardOfFc(t)?.name, tn)) out.push(t); });
   if (self && (!tn || e.includeSelf) && !out.includes(self)) out.push(self);
   return out;
@@ -2958,9 +2972,9 @@ const actUses = (fc: FieldCard, turn: number, idx: number) => (fc.counterUsedTur
 // true = ใช้ครบจำนวนครั้งของเทิร์นนี้แล้ว (ใช้ไม่ได้อีก)
 const actUsed = (fc: FieldCard, turn: number, idx: number) => actUses(fc, turn, idx) >= maxUses(cardOfFc(fc)?.autoSkills?.[idx]);
 
-function skillNeedsSoul(card: Card, timing: CounterTiming | null, only?: number): number {
+function skillNeedsSoul(card: Card, timing: CounterTiming | null, only?: number, trig: AutoTrigger = "onCounterAct"): number {
   let need = 0;
-  counterSkills(card, "onCounterAct", timing, only).forEach(s => {
+  counterSkills(card, trig, timing, only).forEach(s => {
     let n = 0;
     s.effects.forEach(e => { if (e.type === "removeSoul") n += Math.floor(e.value); });
     need = Math.max(need, n);
@@ -3343,6 +3357,102 @@ function runCounterOption(g: GameState, side: Side, opt: CounterOption, timing: 
   }
   recalcAuras(g);
   return null;
+}
+
+// ---- 【Act】: ความสามารถของการ์ดบนสนามที่กดใช้เองได้เฉพาะ "Main Phase ของเทิร์นเรา" (ต่างจาก Counter 【Act】 ที่ใช้ตอนศัตรูโจมตี/ร่ายเวท) ----
+export type MainActOption = { uid: string; skill: number; discard?: number[] };
+
+function mainActUsable(g: GameState, side: Side, fc: FieldCard, card: Card, idx: number): boolean {
+  const sk = card.autoSkills?.[idx];
+  if (!sk || sk.trigger !== "onAct") return false;
+  if (!skillWorks(fc, sk)) return false;                                    // ถูก Nullify (ยกเว้นสกิลที่กันได้)
+  if (actUsed(fc, g.turn, idx)) return false;                                // ใช้ครบจำนวนครั้งของเทิร์นนี้แล้ว
+  if (fc.soul.length < skillNeedsSoul(card, null, idx, "onAct")) return false; // ค่าใช้จ่าย: ถอด Soul ไม่พอ
+  if (selfToSoulBlocked(g, side, fc, sk)) return false;
+  if (sk.event) return false;                                                // ตัวกรองเหตุการณ์ใช้กับทริกเกอร์ตอบสนองเท่านั้น
+  if (sk.when && sk.when.length > 0 && !sk.when.every(c => evalCond(g, side, { fc }, c))) return false; // เงื่อนไขเพิ่มเติมของสกิล (เช็กเงียบ ๆ ไม่ลง log)
+  return canAffordExtra(g[side], card, "onAct", null, false, idx);         // เกจ / Life / การ์ดบนเด็ค / การ์ดบนมือ
+}
+
+// รายการ Act ที่กดใช้ได้ตอนนี้ (ว่างถ้าไม่ใช่ Main Phase ของเรา หรือกำลังรอตัดสินใจอยู่)
+export function mainActOptions(state: GameState, side: Side): MainActOption[] {
+  if (guardTurn(state, side, "main")) return [];
+  const p = state[side];
+  const out: MainActOption[] = [];
+  fieldCardsOf(p).forEach(fc => {
+    const c = cardOfFc(fc);
+    if (!c) return;
+    (c.autoSkills ?? []).forEach((_, i) => { if (mainActUsable(state, side, fc, c, i)) out.push({ uid: fc.uid, skill: i }); });
+  });
+  return out;
+}
+// ข้อความอธิบาย / ค่าใช้จ่าย / จำนวนการ์ดที่ต้องทิ้งของ Act (ให้หน้าจอแสดงในเมนู)
+export function actSkillText(card: Card, idx: number): string {
+  const sk = card.autoSkills?.[idx];
+  return sk ? (skillLines({ ...card, customText: "", autoSkills: [sk] })[0] ?? "") : "";
+}
+export function actExtraCostLabel(card: Card, idx: number): string {
+  const ex = extraCostOf(card, "onAct", null, idx);
+  const parts: string[] = [];
+  if (ex.gauge > 0) parts.push(`เกจ ${ex.gauge}`);
+  if (ex.life > 0) parts.push(`Life ${ex.life}`);
+  if (ex.deck > 0) parts.push(`ทิ้งเด็ค ${ex.deck}`);
+  if (ex.hand > 0) parts.push(`ทิ้งมือ ${ex.hand}`);
+  const soul = skillNeedsSoul(card, null, idx, "onAct");
+  if (soul > 0) parts.push(`ถอด Soul ${soul}`);
+  return parts.join(" + ");
+}
+export function actHandCost(card: Card, idx: number): number { return extraCostOf(card, "onAct", null, idx).hand; }
+export function actUsesLabel(state: GameState, side: Side, uid: string, idx: number): string {
+  const fc = findFc(state[side], uid);
+  const card = fc ? cardOfFc(fc) : null;
+  if (!fc || !card) return "";
+  const max = maxUses(card.autoSkills?.[idx]);
+  return max === 1 ? "" : `ใช้ไปแล้ว ${actUses(fc, state.turn, idx)}/${Number.isFinite(max) ? max : "∞"} ครั้งในเทิร์นนี้`;
+}
+// ข้อมูลของ Act ไว้แสดงในเมนู (ใช้การ์ดที่รวมสกิลที่ได้รับมาแล้ว จึงตรงกับลำดับสกิลที่ใช้จริง)
+export function actInfo(state: GameState, side: Side, uid: string, idx: number): { name: string; text: string; cost: string; handCost: number; uses: string } | null {
+  const fc = findFc(state[side], uid);
+  const card = fc ? cardOfFc(fc) : null;
+  if (!fc || !card) return null;
+  return { name: card.name, text: actSkillText(card, idx), cost: actExtraCostLabel(card, idx), handCost: actHandCost(card, idx), uses: actUsesLabel(state, side, uid, idx) };
+}
+
+// กดใช้ Act (จ่ายค่าใช้จ่ายแล้วทำเอฟเฟกต์ทันที การ์ดยังอยู่บนสนาม)
+export function activateAct(state: GameState, side: Side, opt: MainActOption): Result {
+  const why = guardTurn(state, side, "main");
+  if (why) return { state, ok: false, msg: why };
+  const fail = (msg: string): Result => ({ state, ok: false, msg });
+  const g = structuredClone(state);
+  const p = g[side];
+  const fc = findFc(p, opt.uid);
+  if (!fc) return fail("ไม่พบการ์ดใบนี้บนสนามแล้ว");
+  const card = cardOfFc(fc);
+  const idx = opt.skill;
+  const sk = card?.autoSkills?.[idx];
+  if (!card || !sk || sk.trigger !== "onAct") return fail("ไม่พบความสามารถ Act ที่เลือก");
+  if (!skillWorks(fc, sk)) return fail("ความสามารถนี้ถูกยกเลิก (Nullify) ใช้ไม่ได้");
+  if (actUsed(fc, g.turn, idx)) return fail("Act นี้ใช้ครบจำนวนครั้งของเทิร์นนี้แล้ว");
+  if (fc.soul.length < skillNeedsSoul(card, null, idx, "onAct")) return fail("Soul ไม่พอสำหรับ Act นี้");
+  if (selfToSoulBlocked(g, side, fc, sk)) return fail("ไม่มีการ์ดอื่นบนสนามที่ตรงเงื่อนไขให้นำการ์ดนี้เข้า Soul");
+  if (sk.event) return fail("Act นี้ตั้งตัวกรองเหตุการณ์ไว้ จึงใช้เองไม่ได้");
+  const badCond = sk.when?.find(c => !evalCond(g, side, { fc }, c));
+  if (badCond) return fail(`เงื่อนไขของ Act นี้ยังไม่ครบ (ต้องการ ${condText(badCond)})`);
+  if (!canAffordExtra(p, card, "onAct", null, false, idx)) return fail("ค่าใช้จ่ายของ Act นี้ไม่พอ (เกจ / Life / การ์ดบนเด็ค / การ์ดบนมือ)");
+  const dis = pickDiscard(p, extraCostOf(card, "onAct", null, idx).hand, { zone: "field", uid: opt.uid, discard: opt.discard });
+  if ("err" in dis) return fail(dis.err);
+  payExtra(g, side, card, "onAct", null, idx);
+  discardFromHand(g, side, dis.ids, card.name);
+  if (fc.counterUsedTurn !== g.turn) fc.counterUsedSkills = [];
+  fc.counterUsedTurn = g.turn;
+  fc.counterUsedSkills = [...(fc.counterUsedSkills ?? []), idx];
+  const maxN = maxUses(sk);
+  const nth = actUses(fc, g.turn, idx);
+  log(g, `⚡ ${nameOf(side)} ใช้ Act${sk.name ? ` 「${sk.name}」` : ""} ของ ${card.name}${maxN !== 1 ? ` (ครั้งที่ ${nth}/${Number.isFinite(maxN) ? maxN : "∞"} ของเทิร์นนี้)` : ""}`);
+  fx(g, { k: "cast", side, cardId: card.id, label: "ACT!" });
+  runSkills(g, side, card, counterSkills(card, "onAct", null, idx), { fc });
+  recalcAuras(g);
+  return { state: g, ok: true, msg: `ใช้ Act ของ ${card.name} สำเร็จ` };
 }
 
 export function counterAct(state: GameState, side: Side, opt: CounterOption): Result {

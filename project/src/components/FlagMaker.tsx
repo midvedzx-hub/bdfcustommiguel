@@ -1,12 +1,48 @@
 import { useState } from "react";
 import { Plus, Save, Trash2, Download, Upload, Edit3, Copy, Heart, Hand as HandIcon, Zap, Star, Flag as FlagIcon } from "lucide-react";
 import { ScreenShell, EmptyState } from "@/components/ui";
-import type { Flag } from "@/types";
+import type { Flag, AutoSkill } from "@/types";
+import { EffectRow } from "@/components/SkillEditor";
+import { AddEffectButton, newEffect } from "@/components/EffectPicker";
 import { getFlags, getCards, getCardsCached, saveFlags, uid, downloadJSON, importAll, exportFlags as exportFlagsJSON } from "@/storage";
 import { CardView } from "@/components/CardView";
 import { ImageUpload } from "@/components/ImageUpload";
 import { clampColor } from "@/game/helpers";
 import { FlagInfoDialog } from "@/components/FlagInfo";
+
+
+// ความสามารถประจำ Flag ที่เกมทำตามจริง (สกิลถาวร เช่น บัฟมีเงื่อนไข / ให้คีย์เวิร์ดกับมอนสเตอร์ของเรา)
+function FlagSkillsEditor({ skills, onChange }: { skills: AutoSkill[]; onChange: (s: AutoSkill[]) => void }) {
+  const flawless: AutoSkill = {
+    trigger: "continuous", name: "Flawless",
+    effects: [{ type: "condBuff", value: 1, bCritical: 1, grantKw: ["penetrate"], targetAll: true, calledDistinct: 4, condMatch: "attr", condText: "Four Demon General" }],
+  };
+  const setSkill = (i: number, sk: AutoSkill) => onChange(skills.map((x, j) => (j === i ? sk : x)));
+  return (
+    <div className="rounded-xl border border-cyan-800/60 bg-slate-800/40 p-3">
+      <div className="text-sm font-semibold text-cyan-300 mb-1">ความสามารถประจำ Flag ที่เกมทำตามจริง</div>
+      <div className="text-[11px] text-slate-400 mb-3">ช่อง “กฎพิเศษ” ด้านบนเป็นข้อความอธิบายอย่างเดียว ถ้าอยากให้เกมบังคับผลจริง ให้เพิ่มความสามารถตรงนี้ (รองรับสกิลถาวรแบบ “บัฟมีเงื่อนไข”: เงื่อนไขนับการ์ดที่เคยคอลในเกมนี้ / มีการ์ดบนสนาม · ให้ Power/Critical/Defense และคีย์เวิร์ดกับมอนสเตอร์ของเราทุกใบหรือเฉพาะบางใบ)</div>
+      {skills.map((sk, i) => (
+        <div key={i} className="rounded-lg border border-slate-700 bg-slate-900/60 p-3 mb-3">
+          <div className="flex items-center gap-2 mb-2">
+            <input value={sk.name ?? ""} onChange={e => setSkill(i, { ...sk, name: e.target.value })} placeholder="ชื่อความสามารถ เช่น Flawless" className="flex-1 bg-slate-800 border border-slate-700 rounded-lg px-3 py-1.5 text-sm outline-none focus:border-cyan-500" />
+            <button type="button" onClick={() => onChange(skills.filter((_, j) => j !== i))} className="p-1.5 bg-rose-900/60 hover:bg-rose-800 rounded-lg" title="ลบความสามารถนี้"><Trash2 size={14} /></button>
+          </div>
+          {sk.effects.map((eff, k) => (
+            <EffectRow key={k} eff={eff}
+              onChange={e2 => setSkill(i, { ...sk, effects: sk.effects.map((x, j) => (j === k ? e2 : x)) })}
+              onRemove={() => setSkill(i, { ...sk, effects: sk.effects.filter((_, j) => j !== k) })} />
+          ))}
+          <AddEffectButton onPick={t => setSkill(i, { ...sk, effects: [...sk.effects, newEffect(t)] })} label="เพิ่มผลลัพธ์" className="px-2.5 py-1 text-xs rounded-lg bg-cyan-700 hover:bg-cyan-600" />
+        </div>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" onClick={() => onChange([...skills, { trigger: "continuous", effects: [newEffect("condBuff")] }])} className="px-3 py-1.5 text-xs rounded-lg bg-slate-700 hover:bg-slate-600 flex items-center gap-1"><Plus size={12} /> เพิ่มความสามารถ (บัฟมีเงื่อนไข)</button>
+        <button type="button" onClick={() => onChange([...skills, structuredClone(flawless)])} className="px-3 py-1.5 text-xs rounded-lg bg-violet-700 hover:bg-violet-600" title="เมื่อเราคอลการ์ดคุณสมบัติ Four Demon General ครบ 4 ใบ มอนสเตอร์ของเราทุกใบ Critical +1 และมี Penetrate">ตัวอย่าง: Flawless (4 จตุรเทพ)</button>
+      </div>
+    </div>
+  );
+}
 
 const DEFAULT_FLAG: Flag = {
   id: "",
@@ -120,6 +156,8 @@ export function FlagMaker({ onBack }: { onBack: () => void }) {
                 <label className="text-sm text-slate-400">กฎพิเศษ (Flag Effect)</label>
                 <textarea value={editing.effect} onChange={e => setEditing({ ...editing, effect: e.target.value })} placeholder="เขียนความสามารถประจำ Flag ได้ตามใจ..." rows={4} className="w-full bg-slate-800 border border-slate-700 rounded-lg px-4 py-2 mt-1 focus:border-cyan-500 outline-none resize-none" />
               </div>
+
+              <FlagSkillsEditor skills={editing.autoSkills ?? []} onChange={sk => setEditing({ ...editing, autoSkills: sk.length ? sk : undefined })} />
 
               <div>
                 <label className="text-sm text-slate-400">Buddy ประจำโลกนี้ (เลือกได้หลายตัว — ตอนสร้างเด็คจะเลือกตัวที่ชอบจากรายการนี้)</label>

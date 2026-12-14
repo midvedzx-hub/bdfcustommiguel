@@ -161,8 +161,10 @@ export function effectText(e: AutoEffect): string {
       const kind = e.condMatch === "name" ? "ชื่อ" : "คุณสมบัติ";
       const need = (e.condText ?? "").trim();
       const tn = (e.targetName ?? "").trim();
-      const cond = need ? `ถ้าในสนาม${where}มีการ์ดใบอื่นที่มี${kind} “${need}” ` : "";
-      const target = tn ? (e.includeSelf ? `การ์ดใบนี้และการ์ดชื่อ “${tn}” ของเรา` : `การ์ดชื่อ “${tn}” ของเรา`) : "การ์ดใบนี้";
+      const cond = (e.calledDistinct ?? 0) > 0
+        ? `เมื่อเราคอลการ์ดที่มี${kind} “${need}” ครบ ${e.calledDistinct} ใบ (ไม่ซ้ำกัน) ในเกมนี้ `
+        : need ? `ถ้าในสนาม${where}มีการ์ดใบอื่นที่มี${kind} “${need}” ` : "";
+      const target = e.targetAll ? "มอนสเตอร์ของเราทุกใบ" : tn ? (e.includeSelf ? `การ์ดใบนี้และการ์ดชื่อ “${tn}” ของเรา` : `การ์ดชื่อ “${tn}” ของเรา`) : "การ์ดใบนี้";
       const gainKws = (e.grantKw ?? []).map(t => SOUL_GRANT_KEYWORDS.find(k => k.value === t)?.label ?? String(t));
       const hasStat = !!(amt.power || amt.critical || amt.defense || amt.size);
       const gainAll = [...(hasStat || gainKws.length === 0 ? [gain] : []), ...gainKws].join(" และ ");
@@ -255,14 +257,14 @@ export function skillLines(card: Card): string[] {
       ? ((sk.timing ?? "attack") === "any" ? " (ตอนศัตรูโจมตีหรือร่ายเวท)" : (sk.timing ?? "attack") === "cast" ? " (ตอนศัตรูร่ายเวท)" : " (ตอนศัตรูโจมตี)")
       : "";
     const costParts: string[] = [];
-    if ((sk.trigger === "onCounter" || sk.trigger === "onCounterAct") && sk.cost) {
+    if ((sk.trigger === "onCounter" || sk.trigger === "onCounterAct" || sk.trigger === "onAct") && sk.cost) {
       if ((sk.cost.gauge ?? 0) > 0) costParts.push(`เกจ ${sk.cost.gauge}`);
       if ((sk.cost.life ?? 0) > 0) costParts.push(`Life ${sk.cost.life}`);
       if ((sk.cost.deckToDrop ?? 0) > 0) costParts.push(`ทิ้งการ์ดบนเด็ค ${sk.cost.deckToDrop} ใบ`);
       if ((sk.cost.handToDrop ?? 0) > 0) costParts.push(`ทิ้งการ์ดบนมือ ${sk.cost.handToDrop} ใบ`);
     }
     const costStr = costParts.length ? `[จ่าย ${costParts.join(" + ")}] ` : "";
-    const usesStr = sk.trigger === "onCounterAct" && sk.maxPerTurn !== undefined && sk.maxPerTurn !== 1
+    const usesStr = (sk.trigger === "onCounterAct" || sk.trigger === "onAct") && sk.maxPerTurn !== undefined && sk.maxPerTurn !== 1
       ? (sk.maxPerTurn <= 0 ? "[ใช้ได้ไม่จำกัดครั้งต่อเทิร์น] " : `[ใช้ได้ ${Math.floor(sk.maxPerTurn)} ครั้งต่อเทิร์น] `) : "";
     const proofStr = (sk.nullifyProof ? " (ความสามารถนี้ไม่สามารถถูกยกเลิกได้)" : "") + (isOptionalSkill(sk) ? " (ไม่บังคับ — เลือกใช้เองภายหลัง)" : "");
     const body = gateText(sk) + usesStr + costStr + sk.effects.map(e => effectText(e) + (e.type === "condBuff" && sk.trigger !== "continuous" ? " จนจบเทิร์น" : "")).join("、");
@@ -358,6 +360,9 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "Transform เสร็จ: Charge 1", skill: { trigger: "onTransform", effects: [{ type: "addGauge", value: 1 }] } },
   { label: "ถูกทำลาย: จั่ว 1", skill: { trigger: "onDestroyed", effects: [{ type: "draw", value: 1 }] } },
   { label: "โจมตี: Power +5000", skill: { trigger: "onAttack", effects: [{ type: "buffPower", value: 5000 }] } },
+  { label: "Act: จ่ายเกจ 1 → จั่วการ์ด 1 ใบ", skill: { trigger: "onAct", cost: { gauge: 1 }, effects: [{ type: "draw", value: 1 }] } },
+  { label: "Act: ถอด Soul 1 → บวก Power +5000 (เทิร์นนี้)", skill: { trigger: "onAct", effects: [{ type: "removeSoul", value: 1 }, { type: "buffPower", value: 5000 }] } },
+  { label: "Act: ทิ้งการ์ดบนมือ 1 ใบ → ทำลายมอนสเตอร์ศัตรู 1 ตัว", skill: { trigger: "onAct", cost: { handToDrop: 1 }, effects: [{ type: "destroyOpponentMonster", value: 1 }] } },
   { label: "Counter 【Act】: ถอด Soul 1 → Stand ตัวเอง", skill: { trigger: "onCounterAct", effects: [{ type: "removeSoul", value: 1 }, { type: "standSelf", value: 1 }] } },
   { label: "ร่าย: ดูกอง 3 ใบ เลือก 1 ขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "lookTop", value: 3, toHand: 1, toDrop: 0, toBottom: 0 }] } },
   { label: "ร่าย: ดูกอง 5 ใบ → 1 ขึ้นมือ / 1 ลงดรอป / 1 ใต้กอง", skill: { trigger: "onCast", effects: [{ type: "lookTop", value: 5, toHand: 1, toDrop: 1, toBottom: 1 }] } },
@@ -419,6 +424,7 @@ export const TRIGGER_HELP: Record<string, string> = {
   onDamage: "ทำงานเมื่อทำดาเมจใส่ผู้เล่นศัตรู",
   onCounter: "【Counter】: ใช้จากมือ (จ่ายค่าใช้จ่ายตามปกติ) หรือจากช่อง Set ในเทิร์นของศัตรู ตอนศัตรูโจมตีหรือร่ายเวท (ตามที่เลือกจังหวะ)",
   onCounterAct: "Counter 【Act】: ความสามารถของการ์ดบนสนาม กดใช้ได้ตามจำนวนครั้งต่อเทิร์นที่ตั้งไว้ (ค่าเริ่มต้น 1 ครั้ง) จ่ายตามที่เขียนในสกิล เช่น ถอด Soul",
+  onAct: "Act: ความสามารถของการ์ดบนสนาม กดใช้เองได้เฉพาะใน Main Phase ของเทิร์นเรา (ไม่ใช่ตอนศัตรูโจมตี) จ่ายค่าใช้จ่ายตามที่ตั้ง ใช้ได้ตามจำนวนครั้งต่อเทิร์น (ค่าเริ่มต้น 1 ครั้ง) การ์ดยังอยู่บนสนาม",
   onSoulRemoved: "ทำงานเมื่อ Soul ของการ์ดนี้ถูกถอด",
   onBuddyCall: "ทำงานเมื่อลงสนามด้วย Buddy Call",
   onTurnStart: "ทำงานต้นเทิร์นของเรา",

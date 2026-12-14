@@ -7,7 +7,7 @@ import {
 import type { GameState, Card, Flag, Deck, SyncMessage, RuleSet, FieldCard, AutoSkill, CallZone } from "@/types";
 import { callCostAmounts, TRIGGER_LABELS, customTextList, callCostLabel, canTransform, transformCostLabel, isMonsterImpact, matchesType, callSelfEffect, impactCastCondText } from "@/types";
 import { DEFAULT_RULES, deckBuddies } from "@/types";
-import type { SoulPick, StatExplain, HandStat } from "@/game/engine";
+import type { SoulPick, StatExplain, HandStat, MainActOption } from "@/game/engine";
 import { explainFc , setPlayerNames, nameOf } from "@/game/engine";
 import { keywordValue,
   createInitialState, setCardCache, setCardSizeCache, getCard, registerCards, setCardImage,
@@ -20,6 +20,7 @@ import { keywordValue,
   type AttackTarget, type CounterOption, type Result,
   setSoulguardAuto, closeMoveWindow, movableMonsters, recalcAuras, hasSetKeyword, activeSetCards, sandboxDestroySet, sandboxMoveSet, resolveLook, resolveSoulChoice, resolveTargetChoice, resolveModeChoice, targetEffectLabel,
   itemsOf, isItemUid, itemSlotLimit,
+  mainActOptions, activateAct, actInfo,
 } from "@/game/engine";
 import { getFlags, getCards, getDecks, remoteFlags } from "@/storage";
 import { FlagInfoDialog } from "@/components/FlagInfo";
@@ -1069,7 +1070,12 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const doGoAttack = () => act("เปลี่ยนเฟสไม่ได้", s => goToAttack(s, mySide));
   const doGoFinal = () => act("เปลี่ยนเฟสไม่ได้", s => goToFinal(s, mySide));
   const doEndTurn = () => doAction(s => endTurn(s));
-  const [discardPick, setDiscardPick] = useState<{ opt: CounterOption; free: boolean; need: number; sel: number[] } | null>(null);
+  const [discardPick, setDiscardPick] = useState<{ opt: CounterOption; free: boolean; need: number; sel: number[]; act?: boolean } | null>(null);
+  // 【Act】: ความสามารถบนสนามที่กดใช้เองใน Main Phase ของเรา
+  const [actMenu, setActMenu] = useState<string | null>(null);
+  const mainActs: MainActOption[] = isMyTurn ? mainActOptions(game, mySide) : [];
+  const actsOf = (uid: string) => mainActs.filter(o => o.uid === uid);
+  useEffect(() => { if (actMenu && actsOf(actMenu).length === 0) setActMenu(null); }); // ใช้ครบ/หมดเฟส → ปิดเมนูเอง
   const doCounterRaw = (opt: CounterOption) => act("ใช้ Counter ไม่ได้", s => counterAct(s, mySide, opt));
   const doPassCounter = () => act("ผิดพลาด", s => passCounter(s, mySide));
   // Counter ใช้ได้ทุกเวลา (Main / Attack / Final ของเทิร์นใครก็ได้ ที่ไม่ได้อยู่ในจังหวะรอ Counter)
@@ -1351,6 +1357,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                   {maxAttacks(card) > 1 && (
                     <div className="absolute top-[0.3em] right-[0.3em] bg-rose-600 text-white font-bold px-1 rounded z-20" style={{ fontSize: "0.75em" }}>{m.attacks}/{maxAttacks(card)}</div>
                   )}
+                  {renderActBtn(m.uid)}
                   {sandbox && (
                     <button type="button" title="เมนู Sandbox (ปรับค่า / Soul / ย้ายการ์ด) — ใช้ได้ทุกเฟส"
                       onClick={e => { e.stopPropagation(); setMenuTarget({ kind: "field", side, uid: m.uid }); }}
@@ -1520,6 +1527,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
                         draggable={isMine && canAtk(it, true)}
                         onDragStart={() => { dragRef.current = { kind: "unit", uid: it.uid }; if (!atkSels.includes(it.uid)) setAtkSels([it.uid]); }}
                         onDragEnd={() => { dragRef.current = null; }}>
+                        {renderActBtn(it.uid)}
                         {sandbox && (
                           <button type="button" title="เมนู Sandbox — ใช้ได้ทุกเฟส"
                             onClick={e => { e.stopPropagation(); setMenuTarget({ kind: "field", side, uid: it.uid }); }}
@@ -2008,12 +2016,67 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     );
   }
 
+  // ปุ่ม ACT มุมซ้ายล่างของการ์ดบนสนามที่มี Act ให้กดใช้ได้ตอนนี้
+  function renderActBtn(uid: string) {
+    const n = actsOf(uid).length;
+    if (n === 0) return null;
+    return (
+      <button type="button" title="Act — ความสามารถที่กดใช้เองได้ใน Main Phase ของเรา" data-testid={`act-btn-${uid}`}
+        onClick={e => { e.stopPropagation(); setActMenu(uid); }} onMouseDown={e => e.stopPropagation()}
+        className="absolute bottom-[0.3em] left-[0.3em] z-30 pointer-events-auto bg-amber-500 hover:bg-amber-400 text-slate-900 font-extrabold px-1.5 rounded leading-tight shadow-lg ring-2 ring-amber-200 animate-pulse"
+        style={{ fontSize: "0.8em" }}>ACT{n > 1 ? ` ×${n}` : ""}</button>
+    );
+  }
+
+  // เมนู Act: แสดงคำอธิบาย ค่าใช้จ่าย และปุ่มใช้ (ทำหน้าที่ยืนยันก่อนจ่ายค่าใช้จ่าย)
+  function renderActMenu() {
+    if (!actMenu || game.winner) return null;
+    const opts = actsOf(actMenu);
+    if (opts.length === 0) return null;
+    const heads = actInfo(game, mySide, actMenu, opts[0].skill);
+    if (!heads) return null;
+    const startAct = (o: MainActOption) => {
+      const info = actInfo(game, mySide, o.uid, o.skill);
+      setActMenu(null);
+      if (info && info.handCost > 0) { setDiscardPick({ opt: { zone: "field", uid: o.uid, skill: o.skill }, free: false, need: info.handCost, sel: [], act: true }); return; }
+      act("ใช้ Act ไม่ได้", s => activateAct(s, mySide, o));
+    };
+    return (
+      <div className="fixed inset-0 bg-black/75 z-[58] flex items-center justify-center p-4" onClick={() => setActMenu(null)}>
+        <div className="bg-slate-900 text-slate-100 border-2 border-amber-400 rounded-2xl p-5 max-w-xl w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+          <h3 className="font-display text-xl font-bold text-amber-300 mb-1">Act ของ {heads.name}</h3>
+          <p className="text-xs text-slate-400 mb-3">ใช้ได้ใน Main Phase ของเทิร์นเรา · จ่ายค่าใช้จ่ายแล้วทำเอฟเฟกต์ทันที การ์ดยังอยู่บนสนาม</p>
+          <div className="flex flex-col gap-2 mb-3">
+            {opts.map(o => {
+              const info = actInfo(game, mySide, o.uid, o.skill);
+              if (!info) return null;
+              return (
+                <div key={`${o.uid}-${o.skill}`} className="rounded-xl border border-slate-700 bg-slate-800/70 p-3">
+                  <div className="text-sm text-amber-100 leading-snug">{info.text}</div>
+                  <div className="text-[11px] text-slate-400 mt-1">ค่าใช้จ่าย: {info.cost || "ไม่มี"}{info.uses ? ` · ${info.uses}` : ""}</div>
+                  <button type="button" data-testid={`act-use-${o.skill}`} onClick={() => startAct(o)} className="mt-2 w-full py-2 bg-amber-600 hover:bg-amber-500 rounded-lg font-bold">ใช้ Act นี้{info.handCost > 0 ? ` (เลือกการ์ดที่ทิ้ง ${info.handCost} ใบ)` : ""}</button>
+                </div>
+              );
+            })}
+          </div>
+          <button type="button" onClick={() => setActMenu(null)} className="w-full py-2 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ยกเลิก</button>
+        </div>
+      </div>
+    );
+  }
+
   function renderDiscardPick() {
     if (!discardPick) return null;
     const { opt, free, need, sel } = discardPick;
     const src = counterCardOf(game, mySide, opt);
     const toggle = (i: number) => setDiscardPick({ ...discardPick, sel: sel.includes(i) ? sel.filter(x => x !== i) : sel.length < need ? [...sel, i] : sel });
     const confirm = () => {
+      if (discardPick.act && opt.zone === "field") {
+        const uid = opt.uid, skill = opt.skill ?? 0;
+        setDiscardPick(null);
+        act("ใช้ Act ไม่ได้", st => activateAct(st, mySide, { uid, skill, discard: sel }));
+        return;
+      }
       const o: CounterOption = { ...opt, discard: sel };
       setDiscardPick(null);
       if (free) doFreeCounterRaw(o); else doCounterRaw(o);
@@ -2022,7 +2085,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       <div className="fixed inset-0 bg-black/80 z-[60] flex items-center justify-center p-4">
         <div className="bg-slate-900 border-2 border-amber-500 rounded-2xl p-5 max-w-3xl w-full max-h-[92vh] overflow-y-auto">
           <h3 className="font-display text-xl font-bold text-amber-300 mb-1">เลือกการ์ดในมือที่จะทิ้ง {need} ใบ</h3>
-          <div className="text-xs text-slate-400 mb-4">เป็นค่าใช้จ่ายของ Counter{src ? `: ${src.name}` : ""} · เลือกแล้ว {sel.length}/{need}</div>
+          <div className="text-xs text-slate-400 mb-4">เป็นค่าใช้จ่ายของ {discardPick.act ? "Act" : "Counter"}{src ? `: ${src.name}` : ""} · เลือกแล้ว {sel.length}/{need}</div>
           <div className="flex flex-wrap gap-3 mb-4">
             {me.hand.map((id, i) => {
               const c = cardOf(id);
@@ -2039,7 +2102,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
           </div>
           <div className="flex gap-2">
             <button onClick={() => setDiscardPick(null)} className="flex-1 py-2.5 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold">ยกเลิก</button>
-            <button disabled={sel.length !== need} onClick={confirm} className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 rounded-xl font-bold">ยืนยันและใช้ Counter</button>
+            <button disabled={sel.length !== need} onClick={confirm} className="flex-1 py-2.5 bg-amber-600 hover:bg-amber-500 disabled:opacity-40 rounded-xl font-bold">{discardPick.act ? "ยืนยันและใช้ Act" : "ยืนยันและใช้ Counter"}</button>
           </div>
         </div>
       </div>
@@ -3177,6 +3240,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
       {renderFreeCallModal()}
       {renderSoulAskModal()}
       {renderZoneCallModal()}
+      {renderActMenu()}
       {mode === "multiplayer" && <ChatPanel messages={chat} peerName={peerName || "เพื่อน"} myName={myName || "คุณ"} onSend={sendChat} />}
       {oppZoneCall && !game.winner && (
         <div className="fixed top-3 left-1/2 -translate-x-1/2 z-[44] panel !rounded-2xl px-4 py-2 text-sm text-emerald-200 border-emerald-500/50">ศัตรูกำลังเลือกการ์ด...</div>

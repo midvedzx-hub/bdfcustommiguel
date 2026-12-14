@@ -13,6 +13,7 @@ export type AutoTrigger =
   | "onDamage"      // เมื่อทำดาเมจใส่ผู้เล่นศัตรู
   | "onCounter"     // 【Counter】: ใช้จากมือ/ช่อง Set ตอนศัตรูโจมตีหรือร่ายเวท
   | "onCounterAct"  // Counter 【Act】: ความสามารถของการ์ดบนสนาม กดใช้ตอนศัตรูโจมตีหรือร่ายเวท
+  | "onAct"         // 【Act】: ความสามารถของการ์ดบนสนาม กดใช้เองได้เฉพาะใน Main Phase ของเทิร์นเรา
   | "onSoulRemoved" // เมื่อโซลของการ์ดนี้ถูกถอดออก
   | "onLeaveSoul"   // เมื่อ "การ์ดนี้" ออกจาก Soul ของมอนสเตอร์/ไอเทม (ถูกถอด / เจ้าของ Soul ถูกทำลายหรือออกจากสนาม) — ใช้คู่กับเอฟเฟกต์ "คอลการ์ดใบนี้ลงช่องใดก็ได้"
   | "onBuddyCall"   // เมื่อลงสนามด้วย Buddy Call
@@ -115,6 +116,7 @@ export const TRIGGER_LABELS: { value: AutoTrigger; label: string }[] = [
   { value: "onDestroyed", label: "เมื่อถูกทำลาย" },
   { value: "onCounter", label: "Counter (ใช้จากมือ/ช่อง Set)" },
   { value: "onCounterAct", label: "Counter 【Act】 (ความสามารถบนสนาม)" },
+  { value: "onAct", label: "Act (กดใช้ใน Main Phase ของเรา)" },
   { value: "onSoulRemoved", label: "เมื่อโซลถูกถอด" },
   { value: "onLeaveSoul", label: "เมื่อการ์ดนี้ออกจาก Soul (คอลลงสนามได้)" },
   { value: "onBuddyCall", label: "เมื่อลงสนามด้วย Buddy Call" },
@@ -244,6 +246,8 @@ export interface AutoEffect {
   condText?: string;                       // ข้อความที่ต้องมี (ไม่สนตัวพิมพ์) ว่าง = ไม่มีเงื่อนไข ได้บัฟเสมอ
   condWhere?: "own" | "opponent" | "any";  // ตรวจสนามฝั่งไหน (ค่าเริ่มต้น own = ของเรา)
   targetName?: string;                     // ผู้ได้รับบัฟ: ชื่อการ์ดของเรา ว่าง = การ์ดใบนี้
+  targetAll?: boolean;                     // ผู้ได้รับบัฟ: มอนสเตอร์ของเราทุกใบบนสนาม (ใช้กับ Flag ได้)
+  calledDistinct?: number;                 // เงื่อนไขแบบนับประวัติ: เราคอลการ์ดที่ตรง คุณสมบัติ/ชื่อ (condMatch/condText) ครบกี่ใบ (ไม่ซ้ำกัน) ในเกมนี้ — ใช้แทนเงื่อนไข “มีการ์ดบนสนาม”
   perSoul?: boolean;                       // soulCond: คูณค่าบัฟตามจำนวนการ์ดใน Soul ที่ตรงเงื่อนไข (แทนที่จะได้ครั้งเดียว)
   targetMatch?: "attr" | "name";           // soulCond: ผู้ได้รับ = การ์ดอื่นของเราที่มีคุณสมบัติ/ชื่อ targetText (ว่าง = การ์ดใบนี้เอง)
   targetText?: string;                     // soulCond: ข้อความผู้ได้รับ คั่นหลายค่าด้วย , (ตรงอย่างใดอย่างหนึ่ง)
@@ -445,6 +449,7 @@ export interface Flag {
   startHand: number;
   startGauge: number;
   effect: string;
+  autoSkills?: AutoSkill[]; // ความสามารถประจำ Flag ที่เกมทำตามจริง (รองรับสกิลถาวร: บัฟมีเงื่อนไข/ให้คีย์เวิร์ด) — ช่อง effect ด้านบนเป็นข้อความอธิบายอย่างเดียว
   buddyIds?: string[]; // Buddy ประจำโลกนี้ (เลือกได้หลายตัว)
 }
 
@@ -615,6 +620,9 @@ export interface PlayerState {
   abilityOffers?: AbilityOffer[]; // ความสามารถแบบไม่บังคับที่รอกดใช้ (ภายในเทิร์นที่เกิดเหตุ)
   soulCallOffers?: { cardId: string; from: "hand" | "drop"; turn: number }[]; // การ์ดที่เพิ่งออกจาก Soul และมีความสามารถ "คอลลงช่องใดก็ได้" — กดใช้ได้ภายในเทิร์นนั้น
   buddyCalledThisGame: boolean; // true เมื่อ Buddy ทุกตัว Buddy Call ครบแล้ว
+  flagName?: string;            // ชื่อ Flag (ไว้แสดงที่มาของบัฟจากความสามารถประจำ Flag)
+  flagSkills?: AutoSkill[];     // ความสามารถประจำ Flag (คัดลอกจาก Flag ตอนเริ่มเกม — ซิงก์ไปกับสถานะเกมให้อีกฝั่งด้วย)
+  calledIds?: string[];         // การ์ด (ไม่ซ้ำ) ที่เราเคยคอลลงสนามในเกมนี้ — ใช้กับเงื่อนไขนับประวัติ calledDistinct
   impactCalledTurn?: number; // เทิร์นที่ Impact Call มอนสเตอร์ไม้ตายไปแล้ว (ทำได้เทิร์นละ 1 ใบ; การลงด้วยเอฟเฟกต์ไม่นับ)
   soulguardOff?: boolean; // ปิดการใช้ Soulguard อัตโนมัติ (ผู้เล่นเลือกไม่ใช้ได้)
 }

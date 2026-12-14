@@ -431,6 +431,11 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
               <option value="opponent">ฝั่งศัตรู</option>
               <option value="any">ทั้งสองฝั่ง</option>
             </select>
+            <label className="flex items-center gap-1" title="ใช้เงื่อนไขนับประวัติแทน “มีการ์ดบนสนาม”: เราเคยคอลการ์ดที่ตรงเงื่อนไขด้านล่างครบกี่ใบ (ไม่ซ้ำกัน) ในเกมนี้">นับประวัติ: เคยคอลครบ
+              <input type="number" min={0} max={20} value={eff.calledDistinct ?? 0} onChange={e => onChange({ ...eff, calledDistinct: Math.max(0, parseInt(e.target.value) || 0) || undefined })} className={`${num} !py-0.5 text-xs w-14`} />
+              ใบในเกมนี้ <span className="text-slate-500">(0 = ใช้เงื่อนไข “มีการ์ดบนสนาม” แบบปกติ)</span>
+            </label>
+            <span className="basis-full" />
             <span>มีการ์ดใบอื่นที่</span>
             <select value={eff.condMatch ?? "attr"} onChange={e => onChange({ ...eff, condMatch: e.target.value as "attr" | "name" })} className={`${sel} !py-0.5 text-xs`}>
               <option value="attr">มีคุณสมบัติ</option>
@@ -439,8 +444,9 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
             <input value={eff.condText ?? ""} onChange={e => onChange({ ...eff, condText: e.target.value })} placeholder='เช่น Magia Vendar, Aelfa' className={`${num} !py-0.5 text-xs w-52`} />
             <span className="basis-full" />
             <span>ผู้ได้รับบัฟ:</span>
-            <input value={eff.targetName ?? ""} onChange={e => onChange({ ...eff, targetName: e.target.value })} placeholder="ว่าง = การ์ดใบนี้ / พิมพ์ชื่อการ์ด" className={`${num} !py-0.5 text-xs w-56`} />
-            {(eff.targetName ?? "").trim() !== "" && (
+            <label className="flex items-center gap-1"><input type="checkbox" checked={!!eff.targetAll} onChange={e => onChange({ ...eff, targetAll: e.target.checked || undefined })} /> มอนสเตอร์ของเราทุกใบ</label>
+            {!eff.targetAll && <input value={eff.targetName ?? ""} onChange={e => onChange({ ...eff, targetName: e.target.value })} placeholder="ว่าง = การ์ดใบนี้ / พิมพ์ชื่อการ์ด" className={`${num} !py-0.5 text-xs w-56`} />}
+            {!eff.targetAll && (eff.targetName ?? "").trim() !== "" && (
               <label className="flex items-center gap-1"><input type="checkbox" checked={!!eff.includeSelf} onChange={e => onChange({ ...eff, includeSelf: e.target.checked })} /> รวมการ์ดใบนี้ด้วย</label>
             )}
             <span className="basis-full" />
@@ -480,16 +486,19 @@ const TIMING_LABEL: Record<CounterTiming, string> = { attack: "ตอนศั�
 
 // ตัวเลือกจังหวะ + คำอธิบาย สำหรับสกิล Counter / Counter 【Act】
 export function CounterOptions({ skill, onChange }: { skill: AutoSkill; onChange: (s: AutoSkill) => void }) {
-  if (skill.trigger !== "onCounter" && skill.trigger !== "onCounterAct") return null;
-  const act = skill.trigger === "onCounterAct";
+  if (skill.trigger !== "onCounter" && skill.trigger !== "onCounterAct" && skill.trigger !== "onAct") return null;
+  const mainAct = skill.trigger === "onAct";                       // Act: ใช้ใน Main Phase ของเรา (ไม่ผูกกับจังหวะของศัตรู)
+  const act = skill.trigger === "onCounterAct" || mainAct;         // สกิลบนสนามที่ตั้ง "ใช้ได้กี่ครั้งต่อเทิร์น" ได้
   return (
     <div className="mb-2 text-[11px] text-sky-300 space-y-1">
-      <div className="flex items-center gap-2">
-        <span>จังหวะที่ใช้ได้:</span>
-        <select value={skill.timing ?? "attack"} onChange={e => onChange({ ...skill, timing: e.target.value as CounterTiming })} className={`${sel} !py-0.5 text-xs`}>
-          {(Object.keys(TIMING_LABEL) as CounterTiming[]).map(t => <option key={t} value={t}>{TIMING_LABEL[t]}</option>)}
-        </select>
-      </div>
+      {!mainAct && (
+        <div className="flex items-center gap-2">
+          <span>จังหวะที่ใช้ได้:</span>
+          <select value={skill.timing ?? "attack"} onChange={e => onChange({ ...skill, timing: e.target.value as CounterTiming })} className={`${sel} !py-0.5 text-xs`}>
+            {(Object.keys(TIMING_LABEL) as CounterTiming[]).map(t => <option key={t} value={t}>{TIMING_LABEL[t]}</option>)}
+          </select>
+        </div>
+      )}
       {act && (
         <div className="flex items-center gap-2 flex-wrap">
           <span>ใช้ได้กี่ครั้งต่อเทิร์น:</span>
@@ -515,10 +524,14 @@ export function CounterOptions({ skill, onChange }: { skill: AutoSkill; onChange
         ))}
         <span className="text-slate-500">(0 = ไม่มี · ถ้าจ่ายไม่ไหวจะใช้ไม่ได้ · Life ต้องเหลืออย่างน้อย 1 · ทิ้งการ์ดบนมือ: ผู้เล่นเลือกใบที่ทิ้งตอนกดใช้)</span>
       </div>
-      <p>{act
+      {mainAct ? (
+        <p>Act: ความสามารถของการ์ด "บนสนาม" กดใช้เองได้เฉพาะ <b>Main Phase ของเทิร์นเรา</b> (กดปุ่ม ACT บนการ์ด) ใช้ได้ตามจำนวนครั้งต่อเทิร์นที่ตั้งไว้ (ค่าเริ่มต้น 1 ครั้ง) จ่ายค่าใช้จ่ายตามที่ตั้ง หรือใส่เอฟเฟกต์ "ถอด Soul" เป็นอันแรกเพื่อใช้ Soul เป็นค่าใช้จ่าย การ์ดยังอยู่บนสนามหลังใช้</p>
+      ) : (
+        <p>{act
         ? "Counter 【Act】: ความสามารถของการ์ด \"บนสนาม\" กดใช้ได้ตามจำนวนครั้งต่อเทิร์นที่ตั้งไว้ (ค่าเริ่มต้น 1 ครั้ง, การ์ดยังอยู่บนสนาม) จ่ายตามที่เขียน เช่น เอฟเฟกต์แรกเป็น \"ถอด Soul\" ถ้าจ่ายไม่ได้ก็ใช้ไม่ได้"
         : "【Counter】: ใช้จาก \"มือ\" หรือช่อง Set (ใช้แล้วการ์ดลงสุสาน) จ่าย Cost ตามปกติ ใช้ได้ในเทิร์นของศัตรูตอนเขาโจมตีหรือร่ายเวท ตามจังหวะที่เลือก ใช้ได้กับทุกประเภทการ์ด"}
         {" "}ตอนศัตรูโจมตีใช้เอฟเฟกต์อย่าง "ยกเลิกการโจมตี" ได้ ตอนร่ายเวทใช้ "ยกเลิกเวท" ได้</p>
+      )}
     </div>
   );
 }

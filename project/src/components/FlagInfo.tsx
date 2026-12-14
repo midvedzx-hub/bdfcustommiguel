@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { X, Heart, Hand as HandIcon, Zap, Star, Pencil } from "lucide-react";
 import type { Card, Flag } from "@/types";
-import { clampColor } from "@/game/helpers";
+import { clampColor, skillLines } from "@/game/helpers";
 import { CardView } from "@/components/CardView";
 
 // หน้าต่างดูรายละเอียด Flag: รูป · ค่าเริ่มต้น · ความสามารถ/กฎพิเศษ (Flag Effect) · Buddy ประจำโลก
@@ -36,6 +36,14 @@ export function FlagInfoDialog({ flag, buddies = [], onEdit, onClose }: {
               {effect || <span className="text-slate-400">Flag นี้ไม่มีความสามารถหรือกฎพิเศษ</span>}
             </div>
           </div>
+          {flag.autoSkills && flag.autoSkills.length > 0 && (
+            <div>
+              <div className="text-base font-bold mb-1.5 text-white flex items-center gap-2"><span className="inline-block w-1.5 h-5 rounded-full bg-cyan-400" />ความสามารถที่เกมทำตามจริง</div>
+              <div className="rounded-xl bg-slate-800 border border-slate-600 p-3 text-sm text-slate-100 space-y-1.5">
+                {skillLines({ autoSkills: flag.autoSkills } as unknown as Card).map((l, i) => <div key={i}>• {l}</div>)}
+              </div>
+            </div>
+          )}
           {buddies.length > 0 && (
             <div>
               <div className="text-base font-bold mb-2 text-amber-200 flex items-center gap-1.5"><Star size={14} /> Buddy ประจำโลก ({buddies.length})</div>
