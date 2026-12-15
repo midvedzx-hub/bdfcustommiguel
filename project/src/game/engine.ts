@@ -532,7 +532,7 @@ function pickFromDrop(g: GameState, side: Side, n: number, filter?: string): str
   const out: string[] = [];
   for (let i = p.dropZone.length - 1; i >= 0 && out.length < n; i--) {
     const c = getCard(p.dropZone[i]);
-    if (filter && filter !== "any" && !matchesType(c, filter)) continue;
+    if (!matchesType(c, filter)) continue;
     out.push(p.dropZone.splice(i, 1)[0]);
   }
   return out;

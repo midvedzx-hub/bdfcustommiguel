@@ -1,6 +1,6 @@
 import type { Flag, Card, AutoSkill, AutoEffect, SkillCond } from "@/types";
 import { getCustomKeywords, lookupFlag } from "@/storage";
-import { isOptionalSkill, TRIGGER_LABELS, COND_KIND_LABELS, COUNTER_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
+import { parseTypeFilter, isOptionalSkill, TRIGGER_LABELS, COND_KIND_LABELS, COUNTER_LABELS, callCostLabel, canTransform, transformCostLabel, condBuffAmounts, SOUL_GRANT_KEYWORDS, isMonsterImpact, impactCastCondText } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 
 export function getFlagColor(flag?: Flag | null): string {
@@ -32,7 +32,10 @@ const KEYWORDS: Record<string, string> = {
 };
 
 const FILTER_TH: Record<string, string> = { Monster: "มอนสเตอร์", Spell: "เวท", Item: "ไอเทม", Impact: "Impact" };
-const filterText = (f?: string) => (f && f !== "any" ? `การ์ด${FILTER_TH[f] ?? f}` : "การ์ด");
+const filterText = (f?: string) => {
+  const kinds = parseTypeFilter(f);
+  return kinds.length === 0 ? "การ์ด" : `การ์ด${kinds.map(k => FILTER_TH[k] ?? k).join("/")}`; // เลือกหลายชนิด = "การ์ดมอนสเตอร์/เวท"
+};
 
 export function effectText(e: AutoEffect): string {
   const v = e.value;

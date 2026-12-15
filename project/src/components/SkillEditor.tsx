@@ -1,8 +1,8 @@
 import type { CallZone } from "@/types";
 import { Trash2 } from "lucide-react";
 import { getFlagsCached } from "@/storage";
-import type { AutoEffect, AutoEffectType, AutoSkill, CardFilter, CounterCost, CounterTiming, CounterKey, EventFilter, SkillCond, SkillCondKind } from "@/types";
-import { OPTIONAL_TRIGGERS, isOptionalSkill, COND_KIND_LABELS, COUNTER_LABELS, EFFECT_LABELS, DROP_FILTERS, SOUL_GRANT_KEYWORDS, condBuffAmounts } from "@/types";
+import type { AutoEffect, AutoEffectType, AutoSkill, CounterCost, CounterTiming, CounterKey, EventFilter, SkillCond, SkillCondKind } from "@/types";
+import { OPTIONAL_TRIGGERS, isOptionalSkill, COND_KIND_LABELS, COUNTER_LABELS, EFFECT_LABELS, SOUL_GRANT_KEYWORDS, condBuffAmounts, parseTypeFilter, joinTypeFilter } from "@/types";
 import { KEYWORD_DEFS } from "@/game/keywords";
 import { EffectSelect } from "@/components/EffectPicker";
 
@@ -67,9 +67,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
         </select>
       )}
       {(eff.type === "dropToSoul" || eff.type === "recoverFromDrop" || eff.type === "dropToDeckBottom" || (eff.type === "chooseAddSoul" && (eff.soulSrc ?? "drop") !== "deck")) && (
-        <select value={eff.filter ?? "any"} onChange={e => onChange({ ...eff, filter: e.target.value as CardFilter })} className={sel} title="เลือกชนิดการ์ดที่จะดึงจากสุสาน (เอาใบที่ลงสุสานล่าสุดก่อน)">
-          {DROP_FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
-        </select>
+        <TypeChips value={eff.filter} onChange={f => onChange({ ...eff, filter: f })} />
       )}
       {eff.type === "dropToDeckBottom" && (
         <>
@@ -251,9 +249,7 @@ export function EffectRow({ eff, onChange, onRemove }: { eff: AutoEffect; onChan
           {eff.type === "searchToHand" && (
             <>
               <span>ค้นการ์ดชนิด</span>
-              <select value={eff.filter ?? "any"} onChange={e => onChange({ ...eff, filter: e.target.value as CardFilter })} className={`${sel} !py-0.5 text-xs`}>
-                {DROP_FILTERS.map(f => <option key={f.value} value={f.value}>{f.label}</option>)}
-              </select>
+              <TypeChips value={eff.filter} onChange={f => onChange({ ...eff, filter: f })} />
             </>
           )}
           <span>{eff.type === "searchToHand" ? "ชื่อมีคำว่า" : "นำการ์ดชื่อ"}</span>
@@ -667,6 +663,22 @@ export function ChoiceGroupControl({ skill, onChange }: { skill: AutoSkill; onCh
           <p className="basis-full text-slate-500 leading-relaxed">สกิลที่ทริกเกอร์เดียวกัน (เช่น “เมื่อร่าย”) และอยู่ <b>กลุ่มเดียวกัน</b> จะให้ผู้เล่นเลือกใช้ได้แค่ 1 อย่างตอนทำงาน ที่เหลือไม่ทำงาน · สร้างสกิลแยกกันตัวเลือกละ 1 สกิล แล้วตั้งกลุ่มเดียวกัน · สกิลที่ไม่ได้ติ๊กจะทำงานเสมอตามปกติ</p>
         </>
       )}
+    </div>
+  );
+}
+
+
+// ปุ่มเลือกชนิดการ์ดได้หลายชนิด (ไม่เลือกอะไร = ชนิดใดก็ได้) — เก็บเป็นข้อความคั่นด้วย , เช่น "Monster,Spell"
+function TypeChips({ value, onChange }: { value?: string; onChange: (f: string | undefined) => void }) {
+  const kinds = parseTypeFilter(value);
+  const chip = (on: boolean) => `px-2 py-0.5 rounded-full border text-xs ${on ? "bg-cyan-700 border-cyan-300 text-white" : "bg-slate-800 border-slate-600 text-slate-300 hover:border-cyan-500"}`;
+  const toggle = (k: "Monster" | "Spell" | "Item" | "Impact") => onChange(joinTypeFilter(kinds.includes(k) ? kinds.filter(x => x !== k) : [...kinds, k]));
+  return (
+    <div className="flex items-center gap-1 flex-wrap" title="เลือกชนิดการ์ดที่จะดึง เลือกได้หลายชนิด (ถ้าดึงจากสุสานจะเอาใบที่ลงสุสานล่าสุดก่อน) — ไม่เลือกอะไร = ชนิดใดก็ได้">
+      <button type="button" className={chip(kinds.length === 0)} onClick={() => onChange(undefined)}>ชนิดใดก็ได้</button>
+      {([["Monster", "มอนสเตอร์"], ["Spell", "เวท"], ["Item", "ไอเทม"], ["Impact", "Impact"]] as const).map(([k, label]) => (
+        <button key={k} type="button" className={chip(kinds.includes(k))} onClick={() => toggle(k)}>{kinds.includes(k) ? "✓ " : ""}{label}</button>
+      ))}
     </div>
   );
 }

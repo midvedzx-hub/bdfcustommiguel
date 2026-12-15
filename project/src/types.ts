@@ -232,7 +232,7 @@ export type CardFilter = "any" | "Monster" | "Spell" | "Item" | "Impact";
 export interface AutoEffect {
   type: AutoEffectType;
   value: number;
-  filter?: CardFilter; // ใช้กับเอฟเฟกต์ที่ดึงการ์ดจากสุสาน
+  filter?: string;     // ชนิดการ์ดที่ดึง (เลือกได้หลายชนิด คั่นด้วย , เช่น "Monster,Spell"; ว่าง/any = ทุกชนิด) — ใช้กับเอฟเฟกต์ที่ดึงการ์ดจากสุสาน
   name?: string;       // ชื่อคีย์เวิร์ด (ใช้กับ type "kw")
   toHand?: number;     // lookTop: เลือกขึ้นมือได้สูงสุดกี่ใบ
   toDrop?: number;     // lookTop: เลือกลงดรอปได้สูงสุดกี่ใบ
@@ -780,9 +780,24 @@ export function isMonsterImpact(card: Pick<Card, "type" | "monsterImpact"> | und
 }
 // ใบนี้ตรงกับชนิดที่กรอง (any = ทุกชนิด) — มอนสเตอร์ไม้ตายตรงทั้ง Monster และ Impact
 export function matchesType(card: Pick<Card, "type" | "monsterImpact"> | undefined | null, filter?: string): boolean {
-  if (!filter || filter === "any" || filter === "all") return true;
+  const list = (filter ?? "").split(",").map(x => x.trim()).filter(Boolean);
+  if (list.length === 0 || list.includes("any") || list.includes("all")) return true; // ว่าง / any / all = ทุกชนิด
   if (!card) return false;
-  return card.type === filter || (filter === "Impact" && isMonsterImpact(card));
+  // เลือกหลายชนิด = ตรงชนิดใดชนิดหนึ่งก็พอ (มอนสเตอร์ไม้ตายนับเป็นทั้ง Monster และ Impact) — ค่าที่ไม่รู้จักไม่ตรงอะไร เหมือนเดิม
+  return list.some(k => card.type === k || (k === "Impact" && isMonsterImpact(card)));
+}
+// "Monster,Spell" -> ["Monster","Spell"]; "any"/ว่าง -> [] (= ทุกชนิด) — ใช้กับหน้าแก้ไขและข้อความบนการ์ด
+export function parseTypeFilter(filter?: string): CardFilter[] {
+  if (!filter) return [];
+  const list = filter.split(",").map(x => x.trim()).filter(Boolean);
+  if (list.length === 0 || list.includes("any") || list.includes("all")) return [];
+  return list.filter((x): x is CardFilter => x === "Monster" || x === "Spell" || x === "Item" || x === "Impact");
+}
+// เลือกครบทั้ง 4 ชนิด หรือไม่เลือกเลย = ทุกชนิด (เก็บเป็น undefined)
+export function joinTypeFilter(kinds: CardFilter[]): string | undefined {
+  const order: CardFilter[] = ["Monster", "Spell", "Item", "Impact"];
+  const u = order.filter(k => kinds.includes(k));
+  return u.length === 0 || u.length === order.length ? undefined : u.join(",");
 }
 
 // Counter "คอลการ์ดใบนี้จากมือ": คืนเอฟเฟกต์ callSelf ของสกิล Counter (ถ้าการ์ดเป็นมอนสเตอร์และมีเอฟเฟกต์นี้)
