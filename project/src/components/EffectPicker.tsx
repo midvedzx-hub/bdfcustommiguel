@@ -48,6 +48,7 @@ const META: Record<string, { g: Group; q: string }> = {
 
   protectDestroy: { g: G_DEF, q: "ไม่ถูกทำลาย คุ้มครอง การ์ดอื่น ไม่ถูกทำลาย ชื่อ คุณสมบัติ world ขณะอยู่ในสนาม ถาวร indestructible protect กัน" },
   damageShield: { g: G_DEF, q: "ความเสียหายที่ได้รับลดลง ลดดาเมจ ลดความเสียหาย ขณะอยู่ในสนาม ถาวร damage reduction shield ป้องกัน" },
+  damageCap: { g: G_DEF, q: "ความเสียหายที่ได้รับลดลงเหลือ n หน่วย เพดานดาเมจ จำกัดดาเมจ โดนตี 4 เหลือ 1 ขณะอยู่ในสนาม ถาวร damage cap limit" },
   sweepAttack: { g: G_ATK, q: "โจมตีทุกใบ โจมตีทั้งสนาม มอนสเตอร์ทุกตัว และผู้เล่น link attack sweep attack all ทั้งหมด" },
   penetrate: { g: G_ATK, q: "ทะลวง penetrate โจมตีผู้เล่น" },
   doubleAttack: { g: G_ATK, q: "double attack โจมตี 2 ครั้ง สองครั้ง" },

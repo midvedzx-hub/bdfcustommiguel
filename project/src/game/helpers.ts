@@ -89,6 +89,7 @@ export function effectText(e: AutoEffect): string {
       return `ถ้าการ์ดนี้อยู่ในสนาม การ์ดของเราที่มี${w} จะไม่ถูกทำลาย${sc ? sc : ""}`;
     }
     case "damageShield": return `ขณะการ์ดนี้อยู่ในสนาม ความเสียหายที่เราได้รับลดลง ${v} หน่วย (ต่อครั้ง)`;
+    case "damageCap": return `ขณะการ์ดนี้อยู่ในสนาม ความเสียหายที่เราได้รับลดลงเหลือไม่เกิน ${v} หน่วย (ต่อครั้ง)`;
     case "sweepAttack": return `ตอนโจมตี การ์ดนี้โจมตีมอนสเตอร์ทุกใบในสนามศัตรู (ทีละใบ) และโจมตีผู้เล่นศัตรูด้วย${e.requireLink ? " — ทำงานเฉพาะตอน Link Attack" : ""}`;
     case "extraItemSlot": return `ขณะการ์ดนี้อยู่ในสนาม ช่องไอเทมเพิ่มขึ้น ${v} ช่อง (ติดตั้งไอเทมได้ ${v + 1} ใบโดยไม่ทับของเดิม)`;
     case "sizeLimitUp": return `Size รวมสูงสุดของมอนสเตอร์ในสนามเราเพิ่มขึ้น ${v}`;
@@ -411,6 +412,7 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "เมื่อกำลังจะตาย (Life ≤ 2 ตอนโดนดาเมจ) → จั่ว 2", skill: { trigger: "onDamaged", when: [{ kind: "life", op: "lte", value: 2 }], effects: [{ type: "draw", value: 2 }] } },
   { label: "เมื่อโจมตีและการ์ดนี้ Critical ≥ 3 → จั่ว 1", skill: { trigger: "onAttack", when: [{ kind: "selfCritical", op: "gte", value: 3 }], effects: [{ type: "draw", value: 1 }] } },
   { label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม ดาเมจที่เราได้รับลด 1", skill: { trigger: "continuous", effects: [{ type: "damageShield", value: 1 }] } },
+  { label: "ถาวร: ขณะการ์ดนี้อยู่ในสนาม ดาเมจที่เราได้รับเหลือไม่เกิน 1 ต่อครั้ง", skill: { trigger: "continuous", effects: [{ type: "damageCap", value: 1 }] } },
   { label: "ร่าย: ทำลายมอนสเตอร์ 1", skill: { trigger: "onCast", effects: [{ type: "destroyOpponentMonster", value: 1 }] } },
   { label: "ร่าย: ฟื้น Life 2", skill: { trigger: "onCast", effects: [{ type: "addLife", value: 2 }] } },
 ];

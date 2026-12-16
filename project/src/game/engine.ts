@@ -676,6 +676,7 @@ export function getCounter(g: GameState, side: Side, key: CounterKey, scope: "tu
 }
 // ผู้เล่นได้รับดาเมจ n: ลด Life + นับ + ให้การ์ดบนสนามที่มี “เมื่อเราได้รับดาเมจ” ตอบสนอง (ยังไม่แพ้เท่านั้น)
 function takeDamage(g: GameState, side: Side, n: number) {
+  n = capDamage(g, side, n); // เพดานดาเมจต่อครั้ง (damageCap) — เช็กซ้ำอีกชั้นเผื่อดาเมจที่ไม่ผ่านจุดคำนวณปกติ (เช่น Lifelink)
   if (n <= 0) return;
   mLife(g, side, -n);
   bumpCounter(g, side, "dmg");
@@ -901,9 +902,12 @@ function runSkills(
           const counterCut = g.spellReduce && g.spellReduce.side === opp ? g.spellReduce.by : 0;
           const cut = Math.min(n, counterCut + damageCutOf(g, opp)); // Counter ลดดาเมจ + ความสามารถถาวรของฝั่งผู้รับ
           if (cut > 0) log(g, `ลดดาเมจจาก ${card.name}: ${n} → ${n - cut}${counterCut > 0 && damageCutOf(g, opp) > 0 ? " (Counter + ความสามารถถาวร)" : counterCut > 0 ? " (Counter)" : " (ความสามารถถาวร)"}`);
-          if (n - cut <= 0) { log(g, `${card.name} ทำดาเมจตรงไม่ได้ — ถูกลดเหลือ 0`); break; }
-          log(g, `${card.name} ทำดาเมจตรง ${n - cut}`);
-          takeDamage(g, opp, n - cut);
+          const afterCut = n - cut;
+          const dmgFinal = capDamage(g, opp, afterCut);
+          if (dmgFinal < afterCut) log(g, `เพดานดาเมจของ ${nameOf(opp)}: ${afterCut} → ${dmgFinal} (ความสามารถถาวร)`);
+          if (dmgFinal <= 0) { log(g, `${card.name} ทำดาเมจตรงไม่ได้ — ถูกลดเหลือ 0`); break; }
+          log(g, `${card.name} ทำดาเมจตรง ${dmgFinal}`);
+          takeDamage(g, opp, dmgFinal);
           break;
         }
         case "destroyOpponentMonster": {
@@ -961,7 +965,7 @@ function runSkills(
           const perKill = Math.max(0, Math.floor(eff.lifePerKill ?? 0));
           if (perKill > 0 && destroyed > 0 && !g.winner) {
             const dmgFull = perKill * destroyed;
-            const dmg = Math.max(0, dmgFull - damageCutOf(g, opp));
+            const dmg = capDamage(g, opp, Math.max(0, dmgFull - damageCutOf(g, opp)));
             log(g, `${card.name}: ทำลายได้จริง ${destroyed} ใบ × ${perKill} → ยิงดาเมจตรง ${dmgFull} ใส่ผู้เล่นศัตรู${dmg !== dmgFull ? ` → ลดเหลือ ${dmg} (ความสามารถถาวรของศัตรู)` : ""}`);
             if (dmg > 0) takeDamage(g, opp, dmg);
           } else if (perKill > 0 && destroyed === 0) {
@@ -2855,6 +2859,16 @@ export function setCard(state: GameState, side: Side, handIndex: number): Result
 // ผู้โจมตี (หรือกลุ่ม Link) มีความสามารถ "โจมตีทุกใบในสนามและผู้เล่น" ที่ทำงานอยู่ไหม (requireLink = ต้องเป็น Link Attack ถึงจะทำงาน)
 // ความเสียหายที่ side ได้รับต่อครั้งถูกลดลงเท่าไรจากความสามารถถาวร "damageShield" ของการ์ดบนสนาม (ที่ยังไม่ถูก Nullify) — รวมทุกใบ
 // ใช้กับดาเมจใส่ผู้เล่น: การโจมตี, Penetrate, ดาเมจตรงจากเวท/ความสามารถ — ไม่ใช้กับการจ่าย Life เป็นค่าใช้จ่ายของตัวเอง
+// เพดานความเสียหายต่อครั้งจากความสามารถถาวร "damageCap" ของการ์ดบนสนามของ side (ที่ยังไม่ถูก Nullify) — หลายใบใช้ค่าต่ำสุด; null = ไม่มีเพดาน
+export function damageCapOf(g: GameState, side: Side): number | null {
+  let cap: number | null = null;
+  passiveEffects(g, side, "damageCap").forEach(({ e }) => { const v = Math.max(0, Math.floor(e.value || 0)); cap = cap === null ? v : Math.min(cap, v); });
+  return cap;
+}
+export function capDamage(g: GameState, side: Side, n: number): number {
+  const cap = damageCapOf(g, side);
+  return cap === null ? n : Math.min(n, cap);
+}
 export function damageCutOf(g: GameState, side: Side): number {
   let n = 0;
   passiveEffects(g, side, "damageShield").forEach(({ e }) => { n += Math.max(0, Math.floor(e.value || 0)); }); // รวมการ์ด Set ที่เปิดหน้าอยู่ด้วย
@@ -3794,7 +3808,7 @@ function resolveBattle(g: GameState) {
   const chosen = b.target;
   // Counter "ลดความเสียหาย": ผู้ป้องกันได้รับดาเมจ (Critical รวม) น้อยลง — ใช้กับดาเมจใส่ผู้เล่นทั้งแบบปกติและ Penetrate
   const cutBy = Math.max(0, b.reduceBy ?? 0) + damageCutOf(g, oppSide); // Counter ลดความเสียหาย + ความสามารถถาวร damageShield ของผู้ป้องกัน
-  const dmgAfter = (full: number) => Math.max(0, full - cutBy);
+  const dmgAfter = (full: number) => capDamage(g, oppSide, Math.max(0, full - cutBy)); // หักค่าลดดาเมจก่อน แล้วค่อยจำกัดด้วยเพดาน damageCap
   const linkNote = parts.length > 1 ? ` (Link Attack รวม Power ${total.power} / Critical ${total.critical})` : "";
 
   // ต่อสู้กับมอนสเตอร์ 1 ใบ (penetrateOk = ให้ Penetrate ทะลวงไปโดนผู้เล่นได้ — ใช้เมื่อเป้าคือช่องกลาง)
@@ -3833,7 +3847,7 @@ function resolveBattle(g: GameState) {
       });
       if (penetrate && penetrateOk && !g.winner) {
         const pen = dmgAfter(total.critical);
-        log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${pen} (ลด ${cutBy})` : ""}`);
+        log(g, `Penetrate! ทะลวงเกราะ ดาเมจ ${total.critical}${pen !== total.critical ? ` → ลดเหลือ ${pen}${cutBy > 0 ? ` (ลด ${cutBy})` : ""}${capDamage(g, oppSide, 1e9) < 1e9 ? ` (เพดาน ${damageCapOf(g, oppSide)})` : ""}` : ""}`);
         if (pen > 0) takeDamage(g, oppSide, pen);
         if (pen > 0 && !g.winner) parts.forEach(({ fc, card }) => {
           const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
@@ -3853,7 +3867,7 @@ function resolveBattle(g: GameState) {
     } else {
       if (guardDef > 0) log(g, `${guardCard!.name} ป้องกันไม่ไหว (Power ${total.power} ≥ Def ${guardDef})`);
       const dealt = dmgAfter(total.critical);
-      log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${cutBy > 0 ? ` → ลดเหลือ ${dealt} (ลด ${cutBy})` : ""}${linkNote}`);
+      log(g, `ทำดาเมจใส่ผู้เล่น ${total.critical}${dealt !== total.critical ? ` → ลดเหลือ ${dealt}${cutBy > 0 ? ` (ลด ${cutBy})` : ""}${capDamage(g, oppSide, 1e9) < 1e9 ? ` (เพดาน ${damageCapOf(g, oppSide)})` : ""}` : ""}${linkNote}`);
       if (dealt > 0) takeDamage(g, oppSide, dealt);
       if (dealt > 0 && !g.winner) parts.forEach(({ fc, card }) => {
         const alive = me.monsters.some(m => m.uid === fc.uid) || isItemUid(me, fc.uid);
