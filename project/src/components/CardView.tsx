@@ -1,9 +1,10 @@
-import { memo } from "react";
+import { memo, useSyncExternalStore } from "react";
 import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import type { Card, Flag } from "@/types";
 import { isMonsterImpact } from "@/types";
 import { customTextList } from "@/types";
 import { getFlagColor, skillLines, keywordBadges, costText } from "@/game/helpers";
+import { cardBackSrc, getCardBack, subscribeCardBack } from "@/game/cardback";
 import { lookupFlag } from "@/storage";
 import { cardWorldIds } from "@/types";
 
@@ -19,6 +20,7 @@ interface Props {
   onStatHover?: (stat: "power" | "defense" | "critical" | "size" | null, e?: ReactMouseEvent) => void; // วางเมาส์ที่ตัวเลขสถานะ (ไว้แสดงที่มาของตัวเลข)
   soul?: number; // จำนวน Soul ใต้การ์ด (ส่งมาเฉพาะการ์ดบนสนาม) — แสดงเป็นลูกแก้ว + โล่ Soulguard
   faceDown?: boolean;
+  back?: string | null; // รูปหลังการ์ด: ไม่ใส่ = ลายของเรา, ""/null = ลายเดิมของเกม (ใช้กับไพ่คว่ำของเพื่อน)
   hideText?: boolean;
   onClick?: () => void;
   className?: string;
@@ -117,9 +119,10 @@ function textBoxLook(mode: Card["textBg"] | undefined, solidAlpha: number, solid
 }
 
 function CardViewImpl({
-  card, flag, size = "md", sizeValue, width, stats, onStatHover, soul, faceDown, hideText, onClick, className = "", style,
+  card, flag, size = "md", sizeValue, width, stats, onStatHover, soul, faceDown, back, hideText, onClick, className = "", style,
   draggable, onDragStart, onDragEnd, onInspect, children,
 }: Props) {
+  const myBack = useSyncExternalStore(subscribeCardBack, getCardBack);
   const w = width ?? WIDTHS[size];
   const color = getFlagColor(flag);
   const base: CSSProperties = {
@@ -136,6 +139,15 @@ function CardViewImpl({
   };
 
   if (faceDown || !card) {
+    const backSrc = back === undefined ? cardBackSrc(myBack) : (back ?? "");
+    if (backSrc) {
+      return (
+        <div onClick={onClick} {...dnd} className={common} style={{ ...base, border: "0.22em solid #0b1220", background: "#0b1220" }}>
+          <img src={backSrc} alt="" draggable={false} className="absolute inset-0 w-full h-full object-cover" />
+          {children}
+        </div>
+      );
+    }
     return (
       <div onClick={onClick} {...dnd} className={common} style={{ ...base, border: "0.25em solid #1e293b", background: "radial-gradient(circle at 50% 40%, #334155, #0f172a 70%)" }}>
         <div className="absolute inset-[14%] rounded-[50%] border-[0.2em] border-slate-600/60 flex items-center justify-center font-display text-slate-500" style={{ fontSize: "2.2em" }}>BF</div>

@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Palette, Sparkles, X } from "lucide-react";
+import { Palette, Sparkles, X, Layers } from "lucide-react";
 import { PlaymatPanel } from "@/components/PlaymatControl";
+import { CardBackPanel } from "@/components/CardBackPanel";
 
 // ---- หน้าต่าง Customize ในเกม ----
 // ปุ่มเดียวรวมทุกอย่างที่ปรับแต่งหน้าตาได้ — จะเพิ่มหมวดใหม่ในอนาคตให้เพิ่มรายการในลิสต์ด้านล่าง
@@ -10,6 +11,7 @@ interface CustomizeSection { id: string; label: string; icon: ReactNode; render:
 
 const SECTIONS: CustomizeSection[] = [
   { id: "playmat", label: "สนาม", icon: <Palette size={15} />, render: () => <PlaymatPanel /> },
+  { id: "cardback", label: "หลังการ์ด", icon: <Layers size={15} />, render: () => <CardBackPanel /> },
   // ตัวอย่างหมวดที่จะเพิ่มภายหลัง: { id: "sleeve", label: "สลีฟการ์ด", icon: <Layers size={15} />, render: () => <SleevePanel /> }
 ];
 

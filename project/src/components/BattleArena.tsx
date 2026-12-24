@@ -26,6 +26,7 @@ import { getFlags, getCards, getDecks, remoteFlags } from "@/storage";
 import { FlagInfoDialog } from "@/components/FlagInfo";
 import { getFlagColor, hasCounter, skillLines, keywordBadges, costText, effectText, KEYWORD_HELP, TRIGGER_HELP } from "@/game/helpers";
 import { mp } from "@/game/multiplayer";
+import { getCardBack, subscribeCardBack, sanitizeCardBack, cardBackWire } from "@/game/cardback";
 import { buildTestScene, testAddCopy, testAddDummy, testRefill, testEnemyAttack, idleEnemyStep } from "@/game/testScene";
 import { ChatPanel, cleanChat, type ChatMsg } from "@/components/ChatPanel";
 import { getPlayerName, cleanPlayerName } from "@/storage";
@@ -519,6 +520,10 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
   const [pmVer, playmatTick] = useState(0); // ธีมสนามของเรา (ตกแต่ง) เปลี่ยนแล้ววาดใหม่ + ส่งให้เพื่อน
   const [peerMat, setPeerMat] = useState<PlaymatSettings | null>(null); // ธีมสนามที่เพื่อนตั้ง (รับมา)
   useEffect(() => subscribePlaymat(() => playmatTick(n => n + 1)), []);
+  const [peerBack, setPeerBack] = useState<string>(""); // ลายหลังการ์ดที่เพื่อนตั้ง ("" = ลายเดิม)
+  const [cbVer, setCbVer] = useState(0);
+  useEffect(() => subscribeCardBack(() => setCbVer(n => n + 1)), []);
+  const oppBack = mode === "multiplayer" && getCardBack().showPeer ? peerBack : ""; // ใช้กับไพ่คว่ำฝั่งเพื่อน
   // เรียงการ์ดในมือ (เฉพาะการแสดงผลในเครื่องเรา ไม่กระทบลำดับจริงในเกม ไม่ส่งให้เพื่อน) — จำค่าที่เลือกไว้
   const [handSort, setHandSortState] = useState<string>(() => { try { return kv.getItem("cbf_hand_sort") || "none"; } catch { return "none"; } });
   const setHandSort = (v: string) => { setHandSortState(v); try { kv.setItem("cbf_hand_sort", v); } catch { /* ignore */ } };
@@ -712,6 +717,15 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
     const image = s.custom ? await shrinkDataUrl(s.custom) : "";
     mp.send({ type: "playmat", playmat: { preset: s.preset, image, dim: s.dim } });
   }
+  // ส่งลายหลังการ์ดของเราให้เพื่อนเห็น
+  async function sendCardBack() {
+    mp.send({ type: "cardback", cardback: await cardBackWire(getCardBack()) });
+  }
+  useEffect(() => {
+    if (mode !== "multiplayer" || !connected) return;
+    const t = setTimeout(() => { void sendCardBack(); }, 400);
+    return () => clearTimeout(t);
+  }, [connected, cbVer]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (mode !== "multiplayer" || !connected) return;
     const t = setTimeout(() => { void sendPlaymat(); }, 400); // หน่วงนิดหน่อย กันส่งรัวตอนลากแถบความมืด
@@ -749,9 +763,10 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         }
         return;
       }
+      if (msg.type === "cardback") { setPeerBack(sanitizeCardBack(msg.cardback) ?? ""); return; }
       if (msg.type === "playmat") { setPeerMat(sanitizePlaymat(msg.playmat)); return; }
       if (typeof msg.name === "string") setPeerName(cleanPlayerName(msg.name));
-      if ((msg.type === "hello" || msg.type === "requestSync") && mode === "multiplayer") void sendPlaymat(); // เพื่อนเพิ่งเข้า/ขอซิงค์ ส่งสนามของเราให้ด้วย
+      if ((msg.type === "hello" || msg.type === "requestSync") && mode === "multiplayer") { void sendPlaymat(); void sendCardBack(); } // เพื่อนเพิ่งเข้า/ขอซิงค์ ส่งสนามของเราให้ด้วย
       if (msg.type === "chat") {
         const text = cleanChat(typeof msg.text === "string" ? msg.text : "");
         if (!text) return;
@@ -1436,7 +1451,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
 
         {/* Deck */}
         <RectZone fx={`deck:${side}`} style={place(85.5, 11, 12.5, 31, mirror)} onClick={() => sandbox && setMenuTarget({ kind: "deck", side })} label={undefined}>
-          <CardView faceDown width="calc(var(--mh) * 0.2)">
+          <CardView faceDown back={side === mySide ? undefined : oppBack} width="calc(var(--mh) * 0.2)">
             <div className="absolute inset-0 flex items-center justify-center font-display font-bold text-white drop-shadow" style={{ fontSize: "2.4em" }}><span key={p.deck.length} className="num-pop">{p.deck.length}</span></div>
           </CardView>
         </RectZone>
@@ -1471,7 +1486,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
               return (
                 <div key={i} onMouseEnter={() => (isMine || sandbox) && c && setHovered({ card: c, flagId: p.flagId })}>
                   <div className="relative">
-                    <CardView faceDown width="calc(var(--mh) * 0.17)" onClick={sandbox && c ? () => setMenuTarget({ kind: "set", side, index: i }) : isMine && c ? () => openInspect(c, p.flagId, null, "การ์ด Set (คว่ำ): ใช้เป็น Counter ได้ตอนศัตรูโจมตีหรือร่ายเวท") : undefined} />
+                    <CardView faceDown back={side === mySide ? undefined : oppBack} width="calc(var(--mh) * 0.17)" onClick={sandbox && c ? () => setMenuTarget({ kind: "set", side, index: i }) : isMine && c ? () => openInspect(c, p.flagId, null, "การ์ด Set (คว่ำ): ใช้เป็น Counter ได้ตอนศัตรูโจมตีหรือร่ายเวท") : undefined} />
                     {setSoulOf(p, i).length > 0 && <button className="absolute -bottom-1 -right-1 bg-violet-700 hover:bg-violet-600 border border-violet-200 text-white font-bold rounded-full px-1.5 z-10" style={{ fontSize: "10px" }} title="ดูการ์ดใน Soul ของการ์ด Set" onClick={e => { e.stopPropagation(); openSoulView(c?.name ?? "การ์ด Set", setSoulOf(p, i), p.flagId); }}>◆{setSoulOf(p, i).length}</button>}
                   </div>
                 </div>
@@ -1616,7 +1631,7 @@ export function BattleArena({ mode, hostDeck, rules = DEFAULT_RULES, initialStat
         {order.map((i, k) => {
           const cid = p.hand[i];
           const style: CSSProperties = { marginLeft: k === 0 ? 0 : `calc(${hw} * ${overlap})` };
-          if (!isMine) return <CardView key={i} faceDown width={hw} style={style} />;
+          if (!isMine) return <CardView key={i} faceDown back={oppBack} width={hw} style={style} />;
           const card = cardOf(cid);
           if (!card) return <CardView key={i} faceDown width={hw} style={style} />;
           const sel = handSel === i;
