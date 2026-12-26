@@ -273,6 +273,7 @@ export function skillLines(card: Card): string[] {
       if ((sk.cost.life ?? 0) > 0) costParts.push(`Life ${sk.cost.life}`);
       if ((sk.cost.deckToDrop ?? 0) > 0) costParts.push(`ทิ้งการ์ดบนเด็ค ${sk.cost.deckToDrop} ใบ`);
       if ((sk.cost.handToDrop ?? 0) > 0) costParts.push(`ทิ้งการ์ดบนมือ ${sk.cost.handToDrop} ใบ`);
+      if (sk.cost.restSelf) costParts.push("Rest การ์ดนี้");
     }
     const costStr = costParts.length ? `[จ่าย ${costParts.join(" + ")}] ` : "";
     const usesStr = (sk.trigger === "onCounterAct" || sk.trigger === "onAct") && sk.maxPerTurn !== undefined && sk.maxPerTurn !== 1
@@ -373,6 +374,8 @@ export const SKILL_TEMPLATES: { label: string; skill: AutoSkill }[] = [
   { label: "โจมตี: Power +5000", skill: { trigger: "onAttack", effects: [{ type: "buffPower", value: 5000 }] } },
   { label: "Act: จ่ายเกจ 1 → จั่วการ์ด 1 ใบ", skill: { trigger: "onAct", cost: { gauge: 1 }, effects: [{ type: "draw", value: 1 }] } },
   { label: "Act: ถอด Soul 1 → บวก Power +5000 (เทิร์นนี้)", skill: { trigger: "onAct", effects: [{ type: "removeSoul", value: 1 }, { type: "buffPower", value: 5000 }] } },
+  { label: "Act: Rest ตัวเอง → จั่วการ์ด 1 ใบ", skill: { trigger: "onAct", cost: { restSelf: true }, effects: [{ type: "draw", value: 1 }] } },
+  { label: "Counter Act: Rest ตัวเอง → ยกเลิกการโจมตี", skill: { trigger: "onCounterAct", timing: "attack", cost: { restSelf: true }, effects: [{ type: "negateAttack", value: 1 }] } },
   { label: "Act: ทิ้งการ์ดบนมือ 1 ใบ → ทำลายมอนสเตอร์ศัตรู 1 ตัว", skill: { trigger: "onAct", cost: { handToDrop: 1 }, effects: [{ type: "destroyOpponentMonster", value: 1 }] } },
   { label: "Counter 【Act】: ถอด Soul 1 → Stand ตัวเอง", skill: { trigger: "onCounterAct", effects: [{ type: "removeSoul", value: 1 }, { type: "standSelf", value: 1 }] } },
   { label: "ร่าย: ดูกอง 3 ใบ เลือก 1 ขึ้นมือ", skill: { trigger: "onCast", effects: [{ type: "lookTop", value: 3, toHand: 1, toDrop: 0, toBottom: 0 }] } },

@@ -3023,10 +3023,11 @@ function skillNeedsSoul(card: Card, timing: CounterTiming | null, only?: number,
 }
 
 // ---- ค่าใช้จ่ายเพิ่มเติมที่กำหนดในสกิล Counter (เกจ / Life) ----
-interface ExtraCost { gauge: number; life: number; deck: number; hand: number }
+interface ExtraCost { gauge: number; life: number; deck: number; hand: number; rest: boolean }
 function extraCostOf(card: Card, trig: AutoTrigger, timing: CounterTiming | null, only?: number): ExtraCost {
-  const out: ExtraCost = { gauge: 0, life: 0, deck: 0, hand: 0 };
+  const out: ExtraCost = { gauge: 0, life: 0, deck: 0, hand: 0, rest: false };
   counterSkills(card, trig, timing, only).forEach(s => {
+    if (s.cost?.restSelf) out.rest = true;
     out.gauge += Math.max(0, Math.floor(s.cost?.gauge ?? 0));
     out.life += Math.max(0, Math.floor(s.cost?.life ?? 0));
     out.deck += Math.max(0, Math.floor(s.cost?.deckToDrop ?? 0));
@@ -3051,6 +3052,15 @@ function canAffordExtra(p: PlayerState, card: Card, trig: AutoTrigger, timing: C
   if (p.deck.length < ex.deck) return false;
   if (p.hand.length - (withCall ? 1 : 0) < ex.hand) return false;
   return true;
+}
+// ค่าใช้จ่าย “Rest การ์ดนี้” (Act / Counter 【Act】 บนสนาม): ต้องเป็น Stand อยู่ถึงจะจ่ายได้
+function canRestSelf(fc: FieldCard, card: Card, trig: AutoTrigger, timing: CounterTiming | null, only?: number): boolean {
+  return !extraCostOf(card, trig, timing, only).rest || fc.state === "stand";
+}
+function payRestSelf(g: GameState, fc: FieldCard, card: Card, trig: AutoTrigger, timing: CounterTiming | null, only?: number) {
+  if (!extraCostOf(card, trig, timing, only).rest) return;
+  fc.state = "rest";
+  log(g, `${card.name} Rest ตัวเองเป็นค่าใช้จ่าย`);
 }
 // Counter "คอลการ์ดใบนี้จากมือ" ที่ตั้งเป็นไม่จ่าย Call Cost
 const callSelfFree = (card: Card) => { const e = callSelfEffect(card); return !!e && !e.payCallCost; };
@@ -3145,6 +3155,7 @@ export function counterExtraCostLabel(card: Card, opt: CounterOption, timing: Co
   if (ex.life > 0) parts.push(`Life ${ex.life}`);
   if (ex.deck > 0) parts.push(`ทิ้งเด็ค ${ex.deck}`);
   if (ex.hand > 0) parts.push(`ทิ้งมือ ${ex.hand}`);
+  if (ex.rest) parts.push("Rest การ์ดนี้");
   return parts.join(" + ");
 }
 
@@ -3206,7 +3217,7 @@ export function counterOptions(state: GameState, side: Side): CounterOption[] {
       if (actUsed(fc, state.turn, idx)) return;
       if (selfToSoulBlocked(state, side, fc, c.autoSkills![idx])) return; // ไม่มีการ์ดที่จะรับตัวเองเข้า Soul
       if (fc.soul.length < skillNeedsSoul(c, timing, idx)) return;
-      if (!canAffordExtra(p, c, "onCounterAct", timing, false, idx)) return;
+      if (!canAffordExtra(p, c, "onCounterAct", timing, false, idx) || !canRestSelf(fc, c, "onCounterAct", timing, idx)) return;
       out.push({ zone: "field", uid: fc.uid, skill: idx });
     });
   });
@@ -3381,9 +3392,11 @@ function runCounterOption(g: GameState, side: Side, opt: CounterOption, timing: 
     if (fc.soul.length < skillNeedsSoul(card, timing, only)) return "Soul ไม่พอสำหรับ Counter 【Act】 นี้";
     if (selfToSoulBlocked(g, side, fc, card.autoSkills?.[only])) return "ไม่มีการ์ดอื่นบนสนามที่ตรงเงื่อนไขให้นำการ์ดนี้เข้า Soul";
     if (!canAffordExtra(p, card, "onCounterAct", timing, false, only)) return "ค่าใช้จ่ายของ Counter 【Act】 นี้ไม่พอ (เกจ / Life / การ์ดบนเด็ค / การ์ดบนมือ)";
+    if (!canRestSelf(fc, card, "onCounterAct", timing, only)) return "ต้อง Rest การ์ดนี้เป็นค่าใช้จ่าย แต่การ์ดไม่ได้อยู่ในสถานะ Stand";
     const dis = pickDiscard(p, extraCostOf(card, "onCounterAct", timing, only).hand, opt);
     if ("err" in dis) return dis.err;
     payExtra(g, side, card, "onCounterAct", timing, only);
+    payRestSelf(g, fc, card, "onCounterAct", timing, only);
     discardFromHand(g, side, dis.ids, card.name);
     if (fc.counterUsedTurn !== g.turn) fc.counterUsedSkills = [];
     fc.counterUsedTurn = g.turn;
@@ -3411,6 +3424,7 @@ function mainActUsable(g: GameState, side: Side, fc: FieldCard, card: Card, idx:
   if (selfToSoulBlocked(g, side, fc, sk)) return false;
   if (sk.event) return false;                                                // ตัวกรองเหตุการณ์ใช้กับทริกเกอร์ตอบสนองเท่านั้น
   if (sk.when && sk.when.length > 0 && !sk.when.every(c => evalCond(g, side, { fc }, c))) return false; // เงื่อนไขเพิ่มเติมของสกิล (เช็กเงียบ ๆ ไม่ลง log)
+  if (!canRestSelf(fc, card, "onAct", null, idx)) return false;            // ค่าใช้จ่าย: Rest การ์ดนี้ (ต้อง Stand อยู่)
   return canAffordExtra(g[side], card, "onAct", null, false, idx);         // เกจ / Life / การ์ดบนเด็ค / การ์ดบนมือ
 }
 
@@ -3438,6 +3452,7 @@ export function actExtraCostLabel(card: Card, idx: number): string {
   if (ex.life > 0) parts.push(`Life ${ex.life}`);
   if (ex.deck > 0) parts.push(`ทิ้งเด็ค ${ex.deck}`);
   if (ex.hand > 0) parts.push(`ทิ้งมือ ${ex.hand}`);
+  if (ex.rest) parts.push("Rest การ์ดนี้");
   const soul = skillNeedsSoul(card, null, idx, "onAct");
   if (soul > 0) parts.push(`ถอด Soul ${soul}`);
   return parts.join(" + ");
@@ -3479,9 +3494,11 @@ export function activateAct(state: GameState, side: Side, opt: MainActOption): R
   const badCond = sk.when?.find(c => !evalCond(g, side, { fc }, c));
   if (badCond) return fail(`เงื่อนไขของ Act นี้ยังไม่ครบ (ต้องการ ${condText(badCond)})`);
   if (!canAffordExtra(p, card, "onAct", null, false, idx)) return fail("ค่าใช้จ่ายของ Act นี้ไม่พอ (เกจ / Life / การ์ดบนเด็ค / การ์ดบนมือ)");
+  if (!canRestSelf(fc, card, "onAct", null, idx)) return fail("ต้อง Rest การ์ดนี้เป็นค่าใช้จ่าย แต่การ์ดไม่ได้อยู่ในสถานะ Stand");
   const dis = pickDiscard(p, extraCostOf(card, "onAct", null, idx).hand, { zone: "field", uid: opt.uid, discard: opt.discard });
   if ("err" in dis) return fail(dis.err);
   payExtra(g, side, card, "onAct", null, idx);
+  payRestSelf(g, fc, card, "onAct", null, idx);
   discardFromHand(g, side, dis.ids, card.name);
   if (fc.counterUsedTurn !== g.turn) fc.counterUsedSkills = [];
   fc.counterUsedTurn = g.turn;
@@ -3541,7 +3558,7 @@ export function freeCounterOptions(state: GameState, side: Side): CounterOption[
       if (actUsed(fc, state.turn, idx)) return;
       if (fc.soul.length < skillNeedsSoul(c, null, idx)) return;
       if (selfToSoulBlocked(state, side, fc, c.autoSkills![idx])) return;
-      if (!canAffordExtra(p, c, "onCounterAct", null, false, idx)) return;
+      if (!canAffordExtra(p, c, "onCounterAct", null, false, idx) || !canRestSelf(fc, c, "onCounterAct", null, idx)) return;
       out.push({ zone: "field", uid: fc.uid, skill: idx });
     });
   });
@@ -3767,12 +3784,6 @@ function resolveBattle(g: GameState) {
     checkWin(g);
   };
 
-  if (b.negated) {
-    log(g, "การโจมตีถูกยกเลิก (ความสามารถ \"เมื่อโจมตี\" ไม่ทำงาน)");
-    finish();
-    return;
-  }
-
   // หลังจังหวะ Counter: เอฟเฟกต์ "เมื่อโจมตี" ของผู้โจมตีทำงาน (เช่น ทำลายมอนสเตอร์ศัตรู) ก่อนคิดดาเมจ
   if (!b.triggered) {
     bumpCounter(g, side, "atk");       // Link Attack นับเป็นการโจมตี 1 ครั้ง
@@ -3798,6 +3809,13 @@ function resolveBattle(g: GameState) {
     }
     parts = parts.filter(x => me.monsters.some(m => m.uid === x.fc.uid) || isItemUid(me, x.fc.uid));
     if (parts.length === 0) { log(g, "ผู้โจมตีหายไปแล้ว การโจมตีไม่เกิดผล"); return; }
+  }
+
+  // การโจมตีถูกยกเลิก (Counter): ถือว่าโจมตีไปแล้ว (นับจำนวนครั้ง + ความสามารถ "เมื่อโจมตี" ทำงานไปแล้วด้านบน) แต่ไม่มีการต่อสู้/ดาเมจ
+  if (b.negated) {
+    log(g, "การโจมตีถูกยกเลิก — ดาเมจไม่เข้า (แต่นับว่าโจมตีแล้ว และความสามารถ \"เมื่อโจมตี\" ทำงานแล้ว)");
+    finish();
+    return;
   }
 
   const total = parts.reduce((a, { fc }) => {

@@ -4,7 +4,7 @@ import type { Card, Flag } from "@/types";
 import { isMonsterImpact } from "@/types";
 import { customTextList } from "@/types";
 import { getFlagColor, skillLines, keywordBadges, costText } from "@/game/helpers";
-import { cardBackSrc, getCardBack, subscribeCardBack } from "@/game/cardback";
+import { cardBackSrc, getCardBack, subscribeCardBack, backImageUrl } from "@/game/cardback";
 import { lookupFlag } from "@/storage";
 import { cardWorldIds } from "@/types";
 
@@ -139,7 +139,7 @@ function CardViewImpl({
   };
 
   if (faceDown || !card) {
-    const backSrc = back === undefined ? cardBackSrc(myBack) : (back ?? "");
+    const backSrc = backImageUrl(back === undefined ? cardBackSrc(myBack) : (back ?? ""));
     if (backSrc) {
       return (
         <div onClick={onClick} {...dnd} className={common} style={{ ...base, border: "0.22em solid #0b1220", background: "#0b1220" }}>

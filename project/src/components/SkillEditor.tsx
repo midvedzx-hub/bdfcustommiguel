@@ -519,13 +519,24 @@ export function CounterOptions({ skill, onChange }: { skill: AutoSkill; onChange
               onChange={e => {
                 const v = Math.max(0, Math.min(9, parseInt(e.target.value) || 0));
                 const cost: CounterCost = { ...skill.cost, [k]: v };
-                if (!cost.gauge && !cost.life && !cost.deckToDrop && !cost.handToDrop) onChange({ ...skill, cost: undefined });
+                if (!cost.gauge && !cost.life && !cost.deckToDrop && !cost.handToDrop && !cost.restSelf) onChange({ ...skill, cost: undefined });
                 else onChange({ ...skill, cost });
               }}
               className={`${num} w-14 !py-0.5 text-xs`} />
           </label>
         ))}
-        <span className="text-slate-500">(0 = ไม่มี · ถ้าจ่ายไม่ไหวจะใช้ไม่ได้ · Life ต้องเหลืออย่างน้อย 1 · ทิ้งการ์ดบนมือ: ผู้เล่นเลือกใบที่ทิ้งตอนกดใช้)</span>
+        {(act || mainAct) && (
+          <label className="flex items-center gap-1 cursor-pointer" title="ต้องเป็น Stand อยู่ถึงจะใช้ได้ — ใช้แล้ว Rest ตัวเอง (ตั้งค่า/ปรับเป็นอัตโนมัติ ไม่ต้องใส่เอฟเฟกต์ Rest แยก)">
+            <input type="checkbox" checked={!!skill.cost?.restSelf}
+              onChange={e => {
+                const cost: CounterCost = { ...skill.cost, restSelf: e.target.checked || undefined };
+                if (!cost.gauge && !cost.life && !cost.deckToDrop && !cost.handToDrop && !cost.restSelf) onChange({ ...skill, cost: undefined });
+                else onChange({ ...skill, cost });
+              }} />
+            <span className={skill.cost?.restSelf ? "text-amber-300 font-bold" : ""}>Rest การ์ดนี้</span>
+          </label>
+        )}
+        <span className="text-slate-500">(0 = ไม่มี · ถ้าจ่ายไม่ไหวจะใช้ไม่ได้ · Life ต้องเหลืออย่างน้อย 1 · ทิ้งการ์ดบนมือ: ผู้เล่นเลือกใบที่ทิ้งตอนกดใช้ · Rest การ์ดนี้: การ์ดต้องเป็น Stand)</span>
       </div>
       {mainAct ? (
         <p>Act: ความสามารถของการ์ด "บนสนาม" กดใช้เองได้เฉพาะ <b>Main Phase ของเทิร์นเรา</b> (กดปุ่ม ACT บนการ์ด) ใช้ได้ตามจำนวนครั้งต่อเทิร์นที่ตั้งไว้ (ค่าเริ่มต้น 1 ครั้ง) จ่ายค่าใช้จ่ายตามที่ตั้ง หรือใส่เอฟเฟกต์ "ถอด Soul" เป็นอันแรกเพื่อใช้ Soul เป็นค่าใช้จ่าย การ์ดยังอยู่บนสนามหลังใช้</p>
